@@ -105,6 +105,7 @@ object TerbStrings {
         t("no_shops", "No shops yet", "እስካሁን ሱቅ የለም", "", "", ""),
         t("no_shops_text", "Shops will appear here when they join. Check your internet connection too.", "ሱቆች ሲቀላቀሉ እዚህ ይታያሉ። የኢንተርኔት ግንኙነትዎንም ያረጋግጡ።", "", "", ""),
         t("open_now", "Open", "ክፍት ነው", "Banaadha", "ክፉት እዩ", "Furan"),
+        t("move_pin", "Move the map so the pin sits on your door", "ፒኑ በበርዎ ላይ እንዲሆን ካርታውን ያንቀሳቅሱ", "", "", ""),
         t("closed_now", "Closed now", "አሁን ዝግ ነው", "Amma cufaadha", "ሕጂ ዕጹው እዩ", "Hadda waa xiran"),
         t("sold_out", "Sold out", "አልቋል", "Dhumeera", "ተወዲኡ", "Waa dhammaaday"),
         t("about_min", "About {0} min", "{0} ደቂቃ ገደማ", "Gara daq {0}", "ኣስታት {0} ደቒቕ", "Qiyaastii {0} daq"),

@@ -40,6 +40,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.Box
 import com.example.data.local.entity.SavedAddressEntity
 import com.example.location.LocationHelper
 import com.example.model.AddisLandmarks
@@ -50,7 +55,7 @@ import com.example.ui.theme.TerbYellow
 import com.example.ui.viewmodel.TerbViewModel
 import kotlinx.coroutines.launch
 
-/** Pick a saved address or add one. An address always has a real point: GPS or a landmark the customer chose. */
+/** Pick a saved address or add one. An address always has a real point: GPS or an area, then the pin moved to the exact door. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AddressSheet(viewModel: TerbViewModel, onPick: (SavedAddressEntity) -> Unit, onDismiss: () -> Unit) {
@@ -69,6 +74,8 @@ fun AddressSheetContent(viewModel: TerbViewModel, onPick: (SavedAddressEntity) -
     var details by remember { mutableStateOf("") }
     var landmark by remember { mutableStateOf<MapLandmark?>(null) }
     var gps by remember { mutableStateOf<GeoCoordinate?>(null) }
+    // The exact door: the centre of the map once the customer has moved the pin there.
+    var pinned by remember { mutableStateOf<GeoCoordinate?>(null) }
     var gpsState by remember { mutableStateOf("") }
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
@@ -78,7 +85,7 @@ fun AddressSheetContent(viewModel: TerbViewModel, onPick: (SavedAddressEntity) -
         scope.launch {
             gps = viewModel.currentLocation()
             gpsState = if (gps != null) "gps_found" else "gps_failed"
-            if (gps != null) landmark = null
+            if (gps != null) { landmark = null; pinned = null }
         }
     }
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { granted ->
@@ -116,21 +123,34 @@ fun AddressSheetContent(viewModel: TerbViewModel, onPick: (SavedAddressEntity) -
         MutedText(tr("or_pick_area"), Modifier.padding(top = 12.dp, bottom = 6.dp))
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             AddisLandmarks.all.forEach { l ->
-                TerbChip("${l.emoji} ${l.displayName(language)}", landmark == l, { landmark = l; gps = null; gpsState = "" }, Modifier.testTag("area_${l.id}"))
+                TerbChip("${l.emoji} ${l.displayName(language)}", landmark == l, { landmark = l; gps = null; gpsState = ""; pinned = null }, Modifier.testTag("area_${l.id}"))
             }
+        }
+        val start = gps ?: landmark?.coordinate
+        MutedText(tr("move_pin"), Modifier.padding(top = 12.dp, bottom = 6.dp))
+        Box(Modifier.fillMaxWidth().height(220.dp).clip(RoundedCornerShape(16.dp))) {
+            StreetMap(
+                pins = emptyList(), modifier = Modifier.matchParentSize().testTag("address_map"),
+                focus = MapFocus.Center(start ?: ADDIS_ABABA, if (start != null) 16.5 else 12.5), focusKey = start,
+                onCenter = { at, byHand -> if (byHand || start != null) pinned = at }
+            )
+            Icon(
+                Icons.Default.LocationOn, contentDescription = null, tint = TerbRed,
+                modifier = Modifier.align(Alignment.Center).offset(y = (-18).dp).size(40.dp)
+            )
         }
         Spacer(Modifier.height(10.dp))
         TerbField(title, { title = it }, tr("address_label"), Modifier.testTag("address_title"))
         Spacer(Modifier.height(8.dp))
         TerbField(details, { details = it }, tr("address_details"), Modifier.testTag("address_details"), singleLine = false)
         Spacer(Modifier.height(12.dp))
-        val point = gps ?: landmark?.coordinate
+        val point = pinned ?: gps ?: landmark?.coordinate
         TerbButton(
             tr("save"), enabled = point != null && title.isNotBlank() && details.isNotBlank(),
             modifier = Modifier.fillMaxWidth().testTag("address_save"),
             onClick = {
                 viewModel.addAddress(title, details, landmark?.displayName(language).orEmpty(), point!!)
-                title = ""; details = ""; landmark = null; gps = null; gpsState = ""
+                title = ""; details = ""; landmark = null; gps = null; gpsState = ""; pinned = null
             }
         )
         Spacer(Modifier.height(20.dp))

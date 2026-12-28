@@ -76,17 +76,25 @@ fun StreetMap(
     focus: MapFocus? = null,
     focusKey: Any? = focus,
     onPinClick: (String) -> Unit = {},
-    onMapTap: () -> Unit = {}
+    onMapTap: () -> Unit = {},
+    /** Called with the map's centre each time it comes to rest; [byHand] is true once the user has dragged it. */
+    onCenter: ((at: GeoCoordinate, byHand: Boolean) -> Unit)? = null
 ) {
     val context = LocalContext.current
     val mapView = remember {
         MapLibre.getInstance(context.applicationContext)
-        MapView(context).also { it.onCreate(null) }
+        MapView(context).also { view ->
+            view.onCreate(null)
+            // Inside a scrolling list or sheet, let the map keep the finger it was touched with.
+            @Suppress("ClickableViewAccessibility")
+            view.setOnTouchListener { v, _ -> v.parent?.requestDisallowInterceptTouchEvent(true); false }
+        }
     }
     var map by remember { mutableStateOf<MapLibreMap?>(null) }
     var style by remember { mutableStateOf<Style?>(null) }
     val pinClick by rememberUpdatedState(onPinClick)
     val mapTap by rememberUpdatedState(onMapTap)
+    val center by rememberUpdatedState(onCenter)
     val lifecycle = LocalLifecycleOwner.current.lifecycle
 
     DisposableEffect(lifecycle, mapView) {
@@ -118,6 +126,13 @@ fun StreetMap(
                 val id = m.queryRenderedFeatures(m.projection.toScreenLocation(at), *layers).firstOrNull()?.getStringProperty("id")
                 if (id != null) pinClick(id) else mapTap()
                 true
+            }
+            var byHand = false
+            m.addOnCameraMoveStartedListener { reason ->
+                if (reason == MapLibreMap.OnCameraMoveStartedListener.REASON_API_GESTURE) byHand = true
+            }
+            m.addOnCameraIdleListener {
+                m.cameraPosition.target?.let { t -> center?.invoke(GeoCoordinate(t.latitude, t.longitude), byHand) }
             }
             m.setStyle(Style.Builder().fromUri(STREET_STYLE_URL)) { s ->
                 s.addSource(GeoJsonSource(ROUTE))
