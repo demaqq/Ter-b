@@ -236,6 +236,8 @@ test('shop owners manage only their own menu and opening', async () => {
   await assertSucceeds(updateDoc(doc(db('shop'), 'stores/s1'), { 'menu.m1.available': false }));
   await assertFails(updateDoc(doc(db('shop'), 'stores/s1'), { ownerIds: ['shop', 'x'] }));
   await assertFails(updateDoc(doc(db('cust'), 'stores/s1'), { isOpen: false }));
+  await assertSucceeds(getDocs(query(collection(db('shop'), 'stores'), where('ownerIds', 'array-contains', 'shop'))));
+  await assertFails(getDocs(query(collection(db('cust'), 'stores'), where('ownerIds', 'array-contains', 'shop'))));
 });
 
 test('profiles need an Ethiopian phone number and are private', async () => {

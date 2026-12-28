@@ -38,6 +38,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.CornerRadius
@@ -567,6 +568,7 @@ fun AddisCartographicMap(
     BoxWithConstraints(
         modifier = modifier
             .fillMaxSize()
+            .clipToBounds() // roads and rivers run past the edge
             .background(palette.land)
             .pointerInput(Unit) {
                 detectTapGestures(

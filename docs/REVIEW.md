@@ -18,6 +18,7 @@
 - Parcels were pre-filled with example phone numbers.
 - Couriers were paid on accepting, not delivering.
 - Cart, language, theme and favourites were lost on restart. Back button lost its place or closed the app.
+- Bold text never rendered bold, because the font files were declared wrongly.
 - Most text was English for Oromo, Tigrinya and Somali users.
 
 **Build and security**

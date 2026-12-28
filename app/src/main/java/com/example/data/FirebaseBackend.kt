@@ -46,11 +46,15 @@ class FirebaseBackend(
 ) : TerbBackend {
     override val isDemo = false
 
-    override val user = MutableStateFlow(auth.currentUser?.let { AuthUser(it.uid, it.email.orEmpty()) })
+    override val user = MutableStateFlow<AuthUser?>(null)
 
     init {
-        auth.addAuthStateListener { a -> user.value = a.currentUser?.let { AuthUser(it.uid, it.email.orEmpty()) } }
+        refreshUser()
+        auth.addAuthStateListener { refreshUser() }
     }
+
+    /** Also called right after login: the listener can be late, and sign-up saves the profile next. */
+    private fun refreshUser() { user.value = auth.currentUser?.let { AuthUser(it.uid, it.email.orEmpty()) } }
 
     private val orders = db.collection("orders")
 
@@ -60,10 +64,10 @@ class FirebaseBackend(
     override val stores: Flow<List<Store>> = db.collection("stores").whereEqualTo("published", true).stores()
 
     override suspend fun signUp(email: String, password: String) =
-        call { auth.createUserWithEmailAndPassword(email, password).await(); Unit }
+        call { auth.createUserWithEmailAndPassword(email, password).await(); refreshUser() }
 
     override suspend fun signIn(email: String, password: String) =
-        call { auth.signInWithEmailAndPassword(email, password).await(); Unit }
+        call { auth.signInWithEmailAndPassword(email, password).await(); refreshUser() }
 
     override suspend fun resetPassword(email: String) = call { auth.sendPasswordResetEmail(email).await(); Unit }
 
