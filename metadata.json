@@ -1,0 +1,6 @@
+{
+  "name": "Terb Delivery",
+  "description": "High-speed Ethiopian delivery app with real-time map tracking, express courier parcels, and multi-language support (Amharic, Afaan Oromoo, Tigrinya, Somali, English).",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
