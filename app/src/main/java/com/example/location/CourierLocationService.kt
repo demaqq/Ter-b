@@ -9,7 +9,7 @@ import android.os.Build
 import android.os.IBinder
 import android.os.Looper
 import androidx.core.app.ServiceCompat
-import androidx.core.content.ContextCompat
+import com.example.data.BackendException
 import com.example.data.Backends
 import com.example.data.Prefs
 import com.example.model.GeoCoordinate
@@ -33,7 +33,7 @@ import kotlinx.coroutines.launch
  */
 class CourierLocationService : Service() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
-    private var orderIds: List<String> = emptyList()
+    @Volatile private var orderIds: List<String> = emptyList()
     private var listening = false
 
     private val callback = object : LocationCallback() {
@@ -41,7 +41,17 @@ class CourierLocationService : Service() {
             val l = result.lastLocation ?: return
             val backend = Backends.get(this@CourierLocationService)
             orderIds.forEach { id ->
-                scope.launch { runCatching { backend.updateCourierLocation(id, GeoCoordinate(l.latitude, l.longitude)) } }
+                scope.launch {
+                    try {
+                        backend.updateCourierLocation(id, GeoCoordinate(l.latitude, l.longitude))
+                    } catch (e: BackendException) {
+                        // Delivered, cancelled or reassigned elsewhere: stop following the courier.
+                        if (e.key == "err_order_changed") {
+                            orderIds = orderIds - id
+                            if (orderIds.isEmpty()) stopSelf()
+                        }
+                    }
+                }
             }
         }
     }
@@ -94,8 +104,10 @@ class CourierLocationService : Service() {
             if (orderIds.isEmpty() || !LocationHelper.hasPermission(context)) {
                 context.stopService(intent)
             } else {
+                // startService, not startForegroundService: Android kills an app that promised a foreground
+                // service and is then refused one. This simply fails when the app is not visible.
                 runCatching {
-                    ContextCompat.startForegroundService(context, intent.putStringArrayListExtra(EXTRA_ORDERS, ArrayList(orderIds)))
+                    context.startService(intent.putStringArrayListExtra(EXTRA_ORDERS, ArrayList(orderIds)))
                 }
             }
         }

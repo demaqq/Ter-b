@@ -19,7 +19,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
@@ -214,11 +213,10 @@ fun AmountRow(label: String, value: String, strong: Boolean = false) {
 }
 
 @Composable
-fun ScreenHeader(title: String, onBack: (() -> Unit)?, statusBar: Boolean = false, actions: @Composable RowScope.() -> Unit = {}) {
+fun ScreenHeader(title: String, onBack: (() -> Unit)?, actions: @Composable RowScope.() -> Unit = {}) {
     Surface(color = MaterialTheme.colorScheme.surface, shadowElevation = 1.dp) {
         Row(
-            Modifier.fillMaxWidth().then(if (statusBar) Modifier.statusBarsPadding() else Modifier)
-                .heightIn(min = 56.dp).padding(start = if (onBack != null) 4.dp else 16.dp, end = 8.dp),
+            Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(start = if (onBack != null) 4.dp else 16.dp, end = 8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             if (onBack != null) {

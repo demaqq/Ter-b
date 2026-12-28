@@ -35,6 +35,7 @@ beforeEach(async () => {
     const store = { name: 'Sample Kitchen', lat: 9.0, lng: 38.78, published: true, isOpen: true, ownerIds: ['shop'], menu };
     await setDoc(doc(d, 'stores/s1'), store);
     await setDoc(doc(d, 'stores/closed'), { ...store, isOpen: false });
+    await setDoc(doc(d, 'stores/nobody'), { ...store, ownerIds: [] });
     await setDoc(doc(d, 'stores/draft'), { ...store, published: false });
     const drv = { name: 'Rider', phone: '+251911000002', plate: 'AA 1', vehicleType: 'motorbike', zone: 'Bole', online: true };
     await setDoc(doc(d, 'drivers/rider'), { ...drv, approved: true });
@@ -112,6 +113,7 @@ test('sold-out items, closed shops and paused service are rejected', async () =>
   await assertFails(place('cust', 'a', storeOrder('cust', { lines: [{ id: 'off', qty: 1, note: '' }], menu: { off: menu.off }, subtotal: 50, total: 120 })));
   await assertFails(place('cust', 'b', storeOrder('cust', { storeId: 'closed' })));
   await assertFails(place('cust', 'c', storeOrder('cust', { storeId: 'draft' })));
+  await assertFails(place('cust', 'c2', storeOrder('cust', { storeId: 'nobody', storeOwnerIds: [] })));
   await env.withSecurityRulesDisabled((c) => updateDoc(doc(c.firestore(), 'config/app'), { acceptingOrders: false }));
   await assertFails(place('cust', 'd', storeOrder()));
 });
@@ -210,6 +212,8 @@ test('phone numbers and orders stay private', async () => {
 
 test('chat is limited to the two sides of each channel', async () => {
   await place('cust', 'o', storeOrder());
+  await assertSucceeds(addDoc(collection(db('shop'), 'orders/o/messages'), { channel: 'store', senderId: 'shop', text: 'before a courier', at: serverTimestamp() }));
+  await assertSucceeds(getDoc(doc(db('cust'), 'orders/not-there-yet')));
   await accept('o'); await claim('rider', 'o');
   const say = (by, channel, over = {}) => addDoc(collection(db(by), 'orders/o/messages'), { channel, senderId: by, text: 'hi', at: serverTimestamp(), ...over });
   await assertSucceeds(say('cust', 'courier'));

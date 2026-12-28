@@ -28,6 +28,19 @@
 - Location permission was requested in the manifest but never used.
 - Database upgrades would have erased all data. Release builds were not shrunk.
 
+## Second review: live mode
+
+The first round of testing used demo mode. Running the live Firebase code with three accounts found and fixed:
+
+- Screen titles sat under the phone's status bar once the demo banner was gone.
+- One dish typed into the Firebase console with a missing field would have blocked orders for that dish.
+- A slow connection could still place an order twice when the customer retried.
+- Shops without an owner accepted orders nobody could see.
+- Android could have closed the app when location sharing started in the background; sharing also kept running after an order was closed elsewhere.
+- Lost connection during login said "Something went wrong"; after deleting an account the app briefly stayed signed in.
+
+`FirebaseBackendTest` now replays the whole service against the Firebase emulators.
+
 ## Decisions worth knowing
 
 - **Payment is at the door:** cash, Telebirr or CBE Birr to the courier. Nothing is charged in the app.
@@ -41,6 +54,9 @@
 
 - Shops and couriers get no alert when the app is closed (see SETUP.md).
 - Ratings are saved on orders but not yet averaged or shown on shops.
+- Shops open and close by hand; there are no opening hours. A shop that forgets to close keeps receiving orders.
+- If no courier takes an order after the shop accepted it, only the shop (or an admin) can cancel.
+- Saved addresses stay on the phone after signing out.
 - Approving couriers and adding shops is done in the Firebase console.
 - The Oromo, Tigrinya and Somali texts need a native speaker's check. Shop and courier screens are in Amharic and English only.
 - The drawn map is an approximation; use a Google Maps key for real streets.

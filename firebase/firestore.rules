@@ -123,7 +123,7 @@ service cloud.firestore {
           && d.destLat > 3 && d.destLat < 15 && d.destLng > 32 && d.destLng < 48;
       }
       function storeOrderOk(d, cfg, store) {
-        return store.published == true && store.isOpen == true
+        return store.published == true && store.isOpen == true && store.ownerIds.size() > 0
           && d.storeName == store.name && d.storeOwnerIds == store.ownerIds
           && d.originLat == store.lat && d.originLng == store.lng
           && d.awaitingCourier == false && d.parcelType == ''
@@ -212,6 +212,8 @@ service cloud.firestore {
         return d.customerId == uid() || uid() in d.storeOwnerIds || d.get('courierId', '') == uid();
       }
 
+      // A retry first checks whether its order already arrived.
+      allow get: if signedIn() && resource == null;
       allow read: if signedIn() && (isParty(resource.data) || isAdmin()
         || (resource.data.awaitingCourier == true && isApprovedDriver()));
       allow create: if signedIn() && createOk(request.resource.data, config());
@@ -249,7 +251,7 @@ service cloud.firestore {
         function order() { return get(/databases/$(database)/documents/orders/$(orderId)).data; }
         function inChannel(channel) {
           return order().customerId == uid()
-            || (channel == 'courier' && order().courierId == uid())
+            || (channel == 'courier' && order().get('courierId', '') == uid())
             || (channel == 'store' && uid() in order().storeOwnerIds)
             || isAdmin();
         }

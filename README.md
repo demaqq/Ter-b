@@ -46,6 +46,10 @@ own menu and the fees in `config/app`, and ties every status change to one role.
 ```
 ./gradlew :app:testDebugUnitTest :app:lintDebug
 cd firebase && npm install && npm test          # needs Java 25+
+
+# Live backend, three people, on a phone or emulator:
+firebase emulators:start --only auth,firestore --project demo-terb
+./gradlew :app:connectedDebugAndroidTest
 ```
 
 If you change how an order is written, run the unit tests once with `UPDATE_FIXTURES=1`; the

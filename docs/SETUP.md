@@ -8,7 +8,7 @@ Everything here works on Firebase's free Spark plan.
 2. **Authentication → Sign-in method:** turn on *Email/Password*.
 3. **Firestore Database → Create database:** production mode. Choose the location carefully, it cannot be changed later.
 4. **Project settings → Your apps → Add app → Android.** Package name: `com.aistudio.terbdelivery.kxtrbz`
-   Download `google-services.json` and put it in the `app/` folder.
+   Download `google-services.json` and put it in the `app/` folder. Git ignores this file because the repo is public; keep your own copy.
    To have GitHub build a test app that uses your project, also paste the file's contents into a
    repository secret named `GOOGLE_SERVICES_JSON` (GitHub → Settings → Secrets and variables → Actions).
    Without the file the app runs as a demo: sample shops, nothing saved online, a "DEMO" banner on top.
@@ -49,7 +49,7 @@ Before launch, set `published` to `false` on the sample shops, or delete them. W
 
 Everyone first creates an account in the app. Find their UID under Authentication → Users.
 
-- **Shop owner:** add the UID to `ownerIds` in the shop's document. *My shop* then appears in their Account tab.
+- **Shop owner:** add the UID to `ownerIds` in the shop's document. Until a shop has an owner it is shown as closed, because nobody could accept its orders. *My shop* then appears in their Account tab.
 - **Courier:** they apply in the app. Check their ID, then set `approved` to `true` in `drivers/UID`.
 - **Admin:** create a document `admins/UID` with any field. Admins can read all orders and correct them.
 

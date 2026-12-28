@@ -13,6 +13,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -115,7 +116,8 @@ fun TerbAppRoot(viewModel: TerbViewModel) {
         BackHandler(enabled = stack.size > 1) { viewModel.navigateBack() }
         Scaffold(
             topBar = {
-                Column(Modifier.background(MaterialTheme.colorScheme.surface)) {
+                // The one place that keeps content out from under the status bar, on every screen.
+                Column(Modifier.background(if (viewModel.isDemo) DEMO_RED else MaterialTheme.colorScheme.surface).statusBarsPadding()) {
                     if (viewModel.isDemo) DemoBanner()
                     if (screen == AppScreen.HOME) TerbTopBar(
                         address = address?.title, cartCount = cart.count, onLanguage = viewModel::setLanguage,
@@ -126,7 +128,7 @@ fun TerbAppRoot(viewModel: TerbViewModel) {
             bottomBar = { if (screen in TABS) TerbBottomNav(screen, viewModel::navigateTo) },
             snackbarHost = { SnackbarHost(snackbar) }
         ) { inner ->
-            Box(Modifier.fillMaxSize().padding(inner)) {
+            Box(Modifier.fillMaxSize().padding(inner).consumeWindowInsets(inner)) {
                 when (screen) {
                     AppScreen.HOME -> HomeScreen(viewModel)
                     AppScreen.MAP -> MapScreen(viewModel)
@@ -153,8 +155,10 @@ fun TerbAppRoot(viewModel: TerbViewModel) {
     }
 }
 
+private val DEMO_RED = Color(0xFFB91C1C)
+
 @Composable
 private fun DemoBanner() = Text(
     tr("demo_banner"), color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center,
-    modifier = Modifier.fillMaxWidth().background(Color(0xFFB91C1C)).statusBarsPadding().padding(horizontal = 12.dp, vertical = 4.dp).testTag("demo_banner")
+    modifier = Modifier.fillMaxWidth().background(DEMO_RED).padding(horizontal = 12.dp, vertical = 4.dp).testTag("demo_banner")
 )
