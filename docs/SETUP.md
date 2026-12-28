@@ -9,6 +9,9 @@ Everything here works on Firebase's free Spark plan.
 3. **Firestore Database → Create database:** production mode. Choose the location carefully, it cannot be changed later.
 4. **Project settings → Your apps → Add app → Android.** Package name: `com.aistudio.terbdelivery.kxtrbz`
    Download `google-services.json` and put it in the `app/` folder.
+   To have GitHub build a test app that uses your project, also paste the file's contents into a
+   repository secret named `GOOGLE_SERVICES_JSON` (GitHub → Settings → Secrets and variables → Actions).
+   Without the file the app runs as a demo: sample shops, nothing saved online, a "DEMO" banner on top.
 
 > The package name can never change after the first Play Store upload. If you want something like
 > `com.terb.delivery`, change `applicationId` in `app/build.gradle.kts` **before** step 4.
