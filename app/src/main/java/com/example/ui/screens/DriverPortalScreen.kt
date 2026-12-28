@@ -69,6 +69,9 @@ import com.example.ui.theme.TerbEmeraldDark
 import com.example.ui.viewmodel.TerbViewModel
 import com.example.util.Geo
 import java.util.Calendar
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
+import com.example.ui.components.TrackingMap
 
 private fun startOfToday(): Long = Calendar.getInstance().apply {
     set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0); set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
@@ -165,6 +168,8 @@ private fun ActiveJob(o: Order, viewModel: TerbViewModel) {
         MutedText(o.summary())
         if (!o.isParcel && beforePickup) MutedText(tr(if (o.ready) "food_ready" else "food_cooking"))
         Spacer(Modifier.height(6.dp))
+        TrackingMap(o.origin, o.destination, null, false, Modifier.fillMaxWidth().height(180.dp).clip(RoundedCornerShape(14.dp)).testTag("job_map_${o.orderNo}"))
+        Spacer(Modifier.height(8.dp))
         Route(o)
         contact?.instructions?.takeIf { it.isNotBlank() }?.let { MutedText("📝 $it", Modifier.padding(top = 6.dp)) }
         HorizontalDivider(Modifier.padding(vertical = 8.dp), color = MaterialTheme.colorScheme.outline)

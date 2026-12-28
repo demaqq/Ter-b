@@ -123,6 +123,7 @@ dependencies {
   implementation(libs.kotlinx.coroutines.core)
   implementation(libs.kotlinx.coroutines.play.services)
   implementation(libs.maps.compose)
+  implementation(libs.maplibre.android)
   implementation(libs.play.services.location)
   implementation(libs.play.services.maps)
   testImplementation(libs.junit)
