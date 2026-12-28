@@ -109,6 +109,8 @@ data class Store(
     val tags: List<String> = emptyList(),
     val coordinate: GeoCoordinate,
     val prepMinutes: Int = 20,
+    /** Optional https photo for the shop's card; the emoji on a colour is shown without one. */
+    val coverUrl: String = "",
     val isOpen: Boolean = true,
     val published: Boolean = true,
     val ownerIds: List<String> = emptyList(),

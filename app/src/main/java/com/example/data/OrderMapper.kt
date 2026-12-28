@@ -148,7 +148,8 @@ object OrderMapper {
             category = StoreCategory.fromKey(d.str("category")),
             address = d.str("address"), neighborhood = d.str("neighborhood"),
             emoji = d.str("emoji").ifEmpty { "🏪" }, tags = d.strings("tags"), coordinate = coordinate,
-            prepMinutes = d.int("prepMinutes").coerceAtLeast(0), isOpen = d["isOpen"] == true,
+            prepMinutes = d.int("prepMinutes").coerceAtLeast(0), coverUrl = d.str("coverUrl").takeIf { it.startsWith("https://") }.orEmpty(),
+            isOpen = d["isOpen"] == true,
             published = d["published"] == true, ownerIds = d.strings("ownerIds"),
             menuItems = menu.keys.sorted().map { menuItemFromMap(it, menu.map(it)) }
         )
