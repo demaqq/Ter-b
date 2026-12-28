@@ -2,6 +2,7 @@ package com.example
 
 import com.example.data.BackendException
 import com.example.data.DemoBackend
+import com.example.data.MAX_PIN_TRIES
 import com.example.data.NewOrder
 import com.example.data.OrderMapper
 import com.example.data.Prefs
@@ -91,6 +92,19 @@ class BackendTest {
         refused("err_wrong_pin") { b.deliverOrder(id, if (pin == "0000") "1111" else "0000") }
         b.deliverOrder(id, pin); assertEquals(OrderStatus.ARRIVED, order().status)
         b.rateOrder(id, 5); refused { b.rateOrder(id, 1) }
+    }
+
+    @Test fun deliveryCodeLocksAfterFiveWrongGuesses() = runTest {
+        val b = DemoBackend(catalog)
+        val driver = DriverProfile("Rider", "+251911000003", "AA 1", DeliveryVehicleType.MOTORBIKE, "Bole", approved = true, online = true)
+        val id = b.placeOrder("demo", storeOrder, config)
+        b.acceptOrder(id); b.claimOrder(id, "demo", driver)
+        b.advanceOrder(id, OrderStatus.PICKED_UP); b.advanceOrder(id, OrderStatus.ON_THE_WAY)
+        val pin = b.pin(id).first()!!
+        val wrong = if (pin == "0000") "1111" else "0000"
+        suspend fun refusedWith(code: String): String = try { b.deliverOrder(id, code); "" } catch (e: BackendException) { e.key }
+        repeat(MAX_PIN_TRIES) { assertEquals("err_wrong_pin", refusedWith(wrong)) }
+        assertEquals("the right code no longer works after five wrong ones", "err_too_many_tries", refusedWith(pin))
     }
 
     @Test fun cartIsRemembered() {

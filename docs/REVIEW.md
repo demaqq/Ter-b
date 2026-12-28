@@ -31,7 +31,7 @@
 ## Decisions worth knowing
 
 - **Payment is at the door:** cash, Telebirr or CBE Birr to the courier. Nothing is charged in the app.
-- **Delivery needs a code.** The customer sees a 4-digit code; the order closes only when the courier enters it. The courier cannot read it.
+- **Delivery needs a code.** The customer sees a 4-digit code; the order closes only when the courier enters it. The courier cannot read it, and gets 5 tries per order (each guess is recorded before the order can close, so wrong guesses can't be retried for free). After 5 wrong codes, an admin closes the order in the Firebase console.
 - **The shop must accept** before a courier is called. After 10 minutes without an answer the customer is told they can cancel.
 - **Flat fees**, as before, now stored in the database. There is no distance pricing yet.
 - **Up to 12 different items per order**, 50 of each. Firestore limits how much one rule check can do.

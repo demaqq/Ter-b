@@ -250,6 +250,7 @@ object TerbStrings {
         t("err_network", "No connection. Nothing was sent. Please try again.", "ግንኙነት የለም። ምንም አልተላከም። እንደገና ይሞክሩ።", "Walqunnamtiin hin jiru. Irra deebi'aa yaalaa.", "ርክብ የለን። ደጊምኩም ፈትኑ።", "Xiriir ma jiro. Mar kale isku day."),
         t("err_order_changed", "This changed in the meantime. Check the latest prices and status, then try again.", "በመካከል ተለውጧል። የቅርብ ጊዜ ዋጋ እና ሁኔታ አይተው እንደገና ይሞክሩ።", "", "", ""),
         t("err_wrong_pin", "Wrong code. Ask the customer again.", "ኮዱ ትክክል አይደለም። ደንበኛውን እንደገና ይጠይቁ።", "", "", ""),
+        t("err_too_many_tries", "Too many wrong codes for this order. Contact Terb support to close it.", "ለዚህ ትዕዛዝ ብዙ የተሳሳቱ ኮዶች ገብተዋል። ለመዝጋት የተርብ ድጋፍን ያግኙ።", "", "", ""),
         t("err_too_many", "Too many attempts. Wait a few minutes.", "ብዙ ጊዜ ተሞክሯል። ጥቂት ደቂቃ ይጠብቁ።", "", "", ""),
         t("err_weak_password", "Use a password with at least 8 characters", "ቢያንስ 8 ፊደላት ያለው የይለፍ ቃል ይጠቀሙ", "", "", ""),
         t("err_email_used", "This email already has an account. Sign in instead.", "ይህ ኢሜይል መለያ አለው። ይግቡ።", "", "", ""),

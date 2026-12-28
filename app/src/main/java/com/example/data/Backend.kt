@@ -61,6 +61,9 @@ sealed interface NewOrder {
 /** Errors the UI has a translated message for. */
 class BackendException(val key: String, cause: Throwable? = null) : Exception(key, cause)
 
+/** Wrong delivery codes a courier may try per order before Terb support has to close it. Matches firestore.rules. */
+const val MAX_PIN_TRIES = 5
+
 interface TerbBackend {
     /** True when no Firebase project is configured. Orders then stay on this phone and the UI says so. */
     val isDemo: Boolean

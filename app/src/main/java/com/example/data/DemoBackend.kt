@@ -38,6 +38,7 @@ class DemoBackend(sample: List<Store>) : TerbBackend {
     private val orders = MutableStateFlow<List<Order>>(emptyList())
     private val contacts = mutableMapOf<String, OrderContact>()
     private val pins = mutableMapOf<String, String>()
+    private val pinTries = mutableMapOf<String, Int>()
     private val chats = MutableStateFlow<Map<Pair<String, ChatChannel>, List<ChatMessage>>>(emptyMap())
 
     override suspend fun signUp(email: String, password: String) = signIn(email, password)
@@ -103,6 +104,10 @@ class DemoBackend(sample: List<Store>) : TerbBackend {
         edit(orderId, { it.courierNext == status && status != OrderStatus.ARRIVED }) { it.copy(status = status) }
 
     override suspend fun deliverOrder(orderId: String, pin: String) {
+        // Same limit as the Firestore rules: five guesses per order.
+        val tries = pinTries[orderId] ?: 0
+        if (tries >= MAX_PIN_TRIES) throw BackendException("err_too_many_tries")
+        pinTries[orderId] = tries + 1
         if (pins[orderId] != pin) throw BackendException("err_wrong_pin")
         edit(orderId, { it.courierNext == OrderStatus.ARRIVED }) { it.copy(status = OrderStatus.ARRIVED, deliveredAt = System.currentTimeMillis()) }
     }
