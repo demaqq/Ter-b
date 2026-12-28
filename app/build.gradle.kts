@@ -22,6 +22,7 @@ android {
     versionCode = 2
     versionName = "1.1.0"
 
+    buildConfigField("String", "FIREBASE_EMULATOR", "\"${providers.gradleProperty("firebaseEmulator").getOrElse("")}\"")
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }
 
@@ -128,5 +129,8 @@ dependencies {
   testImplementation(libs.junit)
   testImplementation(libs.kotlinx.coroutines.test)
   testImplementation(libs.org.json)
+  androidTestImplementation(libs.androidx.junit)
+  androidTestImplementation(libs.androidx.runner)
+  androidTestImplementation(libs.junit)
   "ksp"(libs.androidx.room.compiler)
 }

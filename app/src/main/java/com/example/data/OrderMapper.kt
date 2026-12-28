@@ -1,6 +1,7 @@
 package com.example.data
 
 import com.example.model.AppConfig
+import com.example.model.Cart
 import com.example.model.DeliveryVehicleType
 import com.example.model.GeoCoordinate
 import com.example.model.MenuItem
@@ -76,6 +77,24 @@ object OrderMapper {
                 )
             }
         }
+    }
+
+    /**
+     * Copies the shop's own values into the order, exactly as stored. The rules compare them
+     * one to one, so a dish typed into the Firebase console with a missing field still works.
+     * Stops when a price or availability differs from what the customer saw.
+     */
+    fun withLiveStore(order: Map<String, Any>, store: Map<String, Any?>, cart: Cart): Map<String, Any> {
+        val menu = store.map("menu")
+        val picked = cart.lines.associate { line ->
+            val live = menu.map(line.item.id)
+            if (live["available"] != true || live.int("price") != line.item.price) throw BackendException("err_order_changed")
+            line.item.id to live
+        }
+        return order + mapOf(
+            "menu" to picked, "storeName" to store.str("name"), "storeOwnerIds" to store.strings("ownerIds"),
+            "originLat" to (store["lat"] ?: 0), "originLng" to (store["lng"] ?: 0), "originAddress" to store.str("address")
+        )
     }
 
     fun contactToMap(order: NewOrder) = mapOf(

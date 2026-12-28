@@ -61,6 +61,17 @@ class BackendTest {
         assertTrue("Run the test once with UPDATE_FIXTURES=1, then the rule tests", canonical(JSONObject(file.readText())) == canonical(JSONObject(actual.toString())))
     }
 
+    @Test fun orderUsesTheShopsOwnValuesAndNoticesPriceChanges() {
+        val order = OrderMapper.toMap("cust", "TRB-1", storeOrder, config, 5L)
+        fun live(price: Int, available: Boolean = true) = mapOf("name" to "New name", "lat" to 9L, "lng" to 38.78, "address" to "A", "ownerIds" to listOf("o"),
+            "menu" to mapOf("m01" to mapOf("name" to "K", "price" to price.toLong(), "available" to available), "m04" to mapOf("name" to "F", "price" to 320L, "available" to true)))
+        val out = OrderMapper.withLiveStore(order, live(480), storeOrder.cart)
+        assertEquals(live(480)["menu"], out["menu"]); assertEquals("New name", out["storeName"]); assertEquals(9L, out["originLat"])
+        listOf(live(500), live(480, available = false), emptyMap()).forEach {
+            try { OrderMapper.withLiveStore(order, it, storeOrder.cart); fail("should stop") } catch (e: BackendException) { assertEquals("err_order_changed", e.key) }
+        }
+    }
+
     @Test fun orderSurvivesTheRoundTrip() {
         val o = OrderMapper.fromMap("id1", OrderMapper.toMap("cust", "TRB-1", storeOrder, config, 5L)) { it as? Long }
         assertEquals(480 * 2 + 320, o.subtotal); assertEquals(50, o.deliveryFee); assertEquals(1350, o.total); assertEquals(5L, o.createdAt)

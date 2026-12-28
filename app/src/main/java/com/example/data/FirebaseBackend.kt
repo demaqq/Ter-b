@@ -14,6 +14,7 @@ import com.example.model.OrderStatus
 import com.example.model.Store
 import com.example.model.UserProfile
 import com.example.util.Codes
+import com.google.firebase.FirebaseException
 import com.google.firebase.FirebaseNetworkException
 import com.google.firebase.FirebaseTooManyRequestsException
 import com.google.firebase.Timestamp
@@ -53,7 +54,7 @@ class FirebaseBackend(
         auth.addAuthStateListener { refreshUser() }
     }
 
-    /** Also called right after login: the listener can be late, and sign-up saves the profile next. */
+    /** Also called right after every login change, because the listener can be late. */
     private fun refreshUser() { user.value = auth.currentUser?.let { AuthUser(it.uid, it.email.orEmpty()) } }
 
     private val orders = db.collection("orders")
@@ -62,6 +63,8 @@ class FirebaseBackend(
         .map { d -> d?.data?.let(OrderMapper::configFromMap) ?: AppConfig(acceptingOrders = false) }
 
     override val stores: Flow<List<Store>> = db.collection("stores").whereEqualTo("published", true).stores()
+        // Nobody could accept an order from a shop without an owner.
+        .map { list -> list.map { it.copy(isOpen = it.isOpen && it.ownerIds.isNotEmpty()) } }
 
     override suspend fun signUp(email: String, password: String) =
         call { auth.createUserWithEmailAndPassword(email, password).await(); refreshUser() }
@@ -71,7 +74,7 @@ class FirebaseBackend(
 
     override suspend fun resetPassword(email: String) = call { auth.sendPasswordResetEmail(email).await(); Unit }
 
-    override fun signOut() = auth.signOut()
+    override fun signOut() { auth.signOut(); refreshUser() }
 
     override suspend fun deleteAccount(password: String) = call {
         val u = auth.currentUser ?: throw BackendException("err_sign_in")
@@ -79,7 +82,7 @@ class FirebaseBackend(
         db.document("users/${u.uid}").delete().await()
         db.document("drivers/${u.uid}").delete().await()
         u.delete().await()
-        Unit
+        refreshUser()
     }
 
     override fun profile(uid: String): Flow<UserProfile?> = db.document("users/$uid").snapshots().map { s ->
@@ -144,15 +147,25 @@ class FirebaseBackend(
     override fun pin(orderId: String): Flow<String?> =
         orders.document(orderId).collection("private").document("pin").snapshots().map { it?.getString("pin") }
 
+    /** The last order that was sent but not confirmed. Retrying it reuses the same document, so it cannot be placed twice. */
+    private var unconfirmed: Pair<NewOrder, DocumentReference>? = null
+
     override suspend fun placeOrder(uid: String, order: NewOrder, config: AppConfig): String = call {
-        val ref = orders.document()
+        val ref = unconfirmed?.takeIf { it.first == order }?.second ?: orders.document()
+        unconfirmed = order to ref
         val no = Codes.orderNo(if (order is NewOrder.Parcel) "PKG" else "TRB")
         db.runTransaction { tx ->
-            tx.set(ref, OrderMapper.toMap(uid, no, order, config, FieldValue.serverTimestamp()))
+            if (tx.get(ref).exists()) return@runTransaction null
+            var data = OrderMapper.toMap(uid, no, order, config, FieldValue.serverTimestamp())
+            if (order is NewOrder.FromStore) {
+                data = OrderMapper.withLiveStore(data, tx.get(db.document("stores/${order.store.id}")).data.orEmpty(), order.cart)
+            }
+            tx.set(ref, data)
             tx.set(ref.collection("private").document("contact"), OrderMapper.contactToMap(order))
             tx.set(ref.collection("private").document("pin"), mapOf("pin" to Codes.pin()))
             null
         }.await()
+        unconfirmed = null
         ref.id
     }
 
@@ -287,5 +300,8 @@ class FirebaseBackend(
                 else -> "err_generic"
             }, e
         )
+    } catch (e: FirebaseException) {
+        // Firebase Auth reports some lost connections as an "internal error".
+        throw BackendException(if (e.message.orEmpty().contains("connect", ignoreCase = true)) "err_network" else "err_generic", e)
     }
 }
