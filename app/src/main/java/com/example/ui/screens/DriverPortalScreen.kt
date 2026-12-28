@@ -1,11 +1,9 @@
 package com.example.ui.screens
 
-import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.BorderStroke
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -13,770 +11,213 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.ElectricBolt
-import androidx.compose.material.icons.filled.Person
-import androidx.compose.material.icons.filled.Star
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Icon
+import androidx.compose.material.icons.filled.Call
+import androidx.compose.material.icons.filled.Directions
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.location.LocationHelper
+import com.example.model.ChatChannel
 import com.example.model.DeliveryVehicleType
 import com.example.model.DriverProfile
-import com.example.model.GeoCoordinate
-import com.example.model.Language
-import com.example.model.TerbStrings
-import com.example.ui.components.InteractiveMapView
-import com.example.ui.theme.TelebirrBlue
+import com.example.model.Order
+import com.example.model.OrderStatus
+import com.example.ui.components.AmountRow
+import com.example.ui.components.BoldText
+import com.example.ui.components.ConfirmDialog
+import com.example.ui.components.EmptyState
+import com.example.ui.components.LocalLanguage
+import com.example.ui.components.MutedText
+import com.example.ui.components.ScreenHeader
+import com.example.ui.components.SectionTitle
+import com.example.ui.components.TerbButton
+import com.example.ui.components.TerbCard
+import com.example.ui.components.TerbChip
+import com.example.ui.components.TerbField
+import com.example.ui.components.dial
+import com.example.ui.components.displayName
+import com.example.ui.components.etb
+import com.example.ui.components.openDirections
+import com.example.ui.components.summary
+import com.example.ui.components.title
+import com.example.ui.components.tr
 import com.example.ui.theme.TerbEmerald
-import com.example.ui.theme.TerbYellow
-import com.example.ui.viewmodel.AppScreen
+import com.example.ui.theme.TerbEmeraldDark
 import com.example.ui.viewmodel.TerbViewModel
+import com.example.util.Geo
+import java.util.Calendar
 
-@OptIn(ExperimentalMaterial3Api::class)
+private fun startOfToday(): Long = Calendar.getInstance().apply {
+    set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0); set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
+}.timeInMillis
+
 @Composable
-fun DriverPortalScreen(
-    viewModel: TerbViewModel
-) {
-    val language by viewModel.selectedLanguage.collectAsState()
-    val driverProfile by viewModel.driverProfile.collectAsState()
-    val isOnline by viewModel.isDriverOnline.collectAsState()
-    val incomingDispatch by viewModel.incomingDispatchOrder.collectAsState()
-    val activeDriverJob by viewModel.activeDriverJob.collectAsState()
+fun DriverPortalScreen(viewModel: TerbViewModel) {
+    val driver by viewModel.driver.collectAsStateWithLifecycle()
+    val mine by viewModel.courierOrders.collectAsStateWithLifecycle()
+    val jobs by viewModel.openJobs.collectAsStateWithLifecycle()
+    val busy by viewModel.busy.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+    val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { viewModel.syncLocationSharing() }
+    var editing by rememberSaveable { mutableStateOf(false) }
 
-    var showSignupModal by remember { mutableStateOf(false) }
-    var showCashoutModal by remember { mutableStateOf(false) }
+    Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).imePadding()) {
+        ScreenHeader(tr("courier_portal"), viewModel::navigateBack)
+        val d = driver
+        if (d == null || editing) { DriverForm(d, viewModel) { editing = false }; return@Column }
+        val active = mine.filter { !it.status.isFinished }
+        val today = mine.filter { it.status == OrderStatus.ARRIVED && (it.deliveredAt ?: 0) >= startOfToday() }
 
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-
-    var regFullName by remember { mutableStateOf("") }
-    var regPhone by remember { mutableStateOf("") }
-    var regPlate by remember { mutableStateOf("") }
-    var regVehicleType by remember { mutableStateOf(DeliveryVehicleType.MOTORBIKE) }
-    var regZone by remember { mutableStateOf("Bole / Kazanchis") }
-
-    val zoneOptions = remember {
-        listOf("Bole / Kazanchis", "Piassa / Arat Kilo", "Mexico / Sarbet", "Megenagna / CMC")
-    }
-
-    BackHandler {
-        viewModel.navigateBack(AppScreen.PROFILE)
-    }
-
-    LazyColumn(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background),
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 104.dp)
-    ) {
-        // 1. Captain Header with Online Switch
-        item {
-            Card(
-                shape = RoundedCornerShape(22.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Column(modifier = Modifier.padding(18.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            Surface(
-                                shape = CircleShape,
-                                color = if (isOnline) TerbEmerald else MaterialTheme.colorScheme.outline,
-                                modifier = Modifier.size(46.dp)
-                            ) {
-                                Box(contentAlignment = Alignment.Center) {
-                                    Text(text = driverProfile.vehicleType.emoji, fontSize = 24.sp)
-                                }
-                            }
-                            Spacer(modifier = Modifier.width(12.dp))
-                            Column {
-                                Text(
-                                    text = driverProfile.fullName,
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 16.sp,
-                                    color = MaterialTheme.colorScheme.onSurface
-                                )
-                                Text(
-                                    text = "${if (language == Language.AMHARIC) driverProfile.vehicleType.labelAm else driverProfile.vehicleType.labelEn} • ${driverProfile.vehiclePlate}",
-                                    fontSize = 12.sp,
-                                    color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                    fontWeight = FontWeight.SemiBold,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                        }
-
-                        Switch(
-                            checked = isOnline,
-                            onCheckedChange = { viewModel.toggleDriverOnlineStatus() },
-                            colors = SwitchDefaults.colors(
-                                checkedThumbColor = Color.White,
-                                checkedTrackColor = TerbEmerald,
-                                uncheckedThumbColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                                uncheckedTrackColor = MaterialTheme.colorScheme.surfaceVariant
-                            ),
-                            modifier = Modifier.testTag("driver_online_switch")
-                        )
-                    }
-
-                    Spacer(modifier = Modifier.height(10.dp))
-
-                    Surface(
-                        shape = RoundedCornerShape(10.dp),
-                        color = if (isOnline) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceVariant,
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Surface(
-                                shape = CircleShape,
-                                color = if (isOnline) TerbEmerald else MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(8.dp)
-                            ) {}
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text(
-                                text = if (isOnline) TerbStrings.get("driver_online", language) else TerbStrings.get("driver_offline", language),
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = if (isOnline) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                    }
-                }
-            }
-            Spacer(modifier = Modifier.height(14.dp))
-        }
-
-        // 2. Earnings & Performance Metrics Grid
-        item {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                Card(
-                    shape = RoundedCornerShape(18.dp),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-                    modifier = Modifier
-                        .weight(1f)
-                        .clickable { showCashoutModal = true }
-                        .testTag("driver_earnings_card")
-                ) {
-                    Column(modifier = Modifier.padding(14.dp)) {
-                        Text(
-                            text = TerbStrings.get("driver_earnings", language),
-                            fontSize = 11.sp,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        Spacer(modifier = Modifier.height(4.dp))
-                        Text(
-                            text = "${driverProfile.todayEarningsEtb.toInt()} ${TerbStrings.get("etb", language)}",
-                            fontWeight = FontWeight.Black,
-                            fontSize = 18.sp,
-                            color = MaterialTheme.colorScheme.onPrimaryContainer
-                        )
-                        Spacer(modifier = Modifier.height(6.dp))
-                        Text(
-                            text = "Cashout to Telebirr",
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = TelebirrBlue
-                        )
-                    }
-                }
-
-                Card(
-                    shape = RoundedCornerShape(18.dp),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-                    modifier = Modifier.weight(1f)
-                ) {
-                    Column(modifier = Modifier.padding(14.dp)) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.Default.Star, contentDescription = "Rating", tint = TerbYellow, modifier = Modifier.size(14.dp))
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text(
-                                text = "${driverProfile.rating} (${driverProfile.totalTrips})",
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 12.sp,
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-                        }
-                        Spacer(modifier = Modifier.height(4.dp))
-                        Text(
-                            text = "${driverProfile.acceptanceRate}% Accept Rate",
-                            fontSize = 11.sp,
-                            color = TerbEmerald,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                        Spacer(modifier = Modifier.height(6.dp))
-                        Text(
-                            text = driverProfile.cityZone,
-                            fontSize = 11.sp,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                }
-            }
-            Spacer(modifier = Modifier.height(14.dp))
-        }
-
-        // 3. Active Accepted Job Card
-        activeDriverJob?.let { job ->
+        LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             item {
-                Card(
-                    shape = RoundedCornerShape(20.dp),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer),
-                    border = BorderStroke(1.5.dp, TerbEmerald),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("driver_active_job_card")
-                ) {
-                    Column(modifier = Modifier.padding(16.dp)) {
-                        Text(
-                            text = "ACTIVE DELIVERY • ${job.orderId}",
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.Black,
-                            color = MaterialTheme.colorScheme.onSecondaryContainer
-                        )
-                        Spacer(modifier = Modifier.height(6.dp))
-                        Text(
-                            text = "${job.originAddress} ➔ ${job.destinationAddress}",
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 13.sp,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                        Text(
-                            text = job.itemsSummary,
-                            fontSize = 11.sp,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        Spacer(modifier = Modifier.height(10.dp))
-                        Button(
-                            onClick = { viewModel.completeActiveDriverJob() },
-                            shape = RoundedCornerShape(12.dp),
-                            colors = ButtonDefaults.buttonColors(containerColor = TerbEmerald, contentColor = Color.White),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("driver_complete_job_button")
-                        ) {
-                            Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(text = "Mark Delivered", fontWeight = FontWeight.Bold)
+                TerbCard(border = if (d.online) TerbEmerald else MaterialTheme.colorScheme.outline) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            BoldText("${d.vehicle.emoji} ${d.name}")
+                            MutedText("${d.plate} • ${d.zone}")
+                            if (d.approved) Text(tr(if (d.online) "you_online" else "you_offline"), style = MaterialTheme.typography.labelLarge, color = if (d.online) TerbEmerald else MaterialTheme.colorScheme.onSurfaceVariant)
                         }
+                        if (d.approved) Switch(
+                            checked = d.online, enabled = !busy, modifier = Modifier.testTag("driver_online"),
+                            onCheckedChange = { on ->
+                                if (on && !LocationHelper.hasPermission(context)) permission.launch(LocationHelper.PERMISSIONS)
+                                viewModel.setDriverOnline(on)
+                            }
+                        )
                     }
+                    if (active.isEmpty()) TextButton(onClick = { editing = true }) { Text(tr("change"), color = MaterialTheme.colorScheme.onPrimaryContainer, fontWeight = FontWeight.Bold) }
                 }
-                Spacer(modifier = Modifier.height(14.dp))
             }
-        }
-
-        // 4. Incoming Dispatch Notification Alert (FIXED white-theme contrast!)
-        incomingDispatch?.let { order ->
+            if (!d.approved) { item { EmptyState("⏳", tr("driver_pending"), tr("driver_pending_text")) }; return@LazyColumn }
             item {
-                Card(
-                    shape = RoundedCornerShape(20.dp),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                    border = BorderStroke(2.dp, TerbYellow),
-                    elevation = CardDefaults.cardElevation(defaultElevation = 4.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("driver_incoming_dispatch_card")
-                ) {
-                    Column(modifier = Modifier.padding(16.dp)) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Surface(
-                                shape = RoundedCornerShape(8.dp),
-                                color = TerbYellow
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Icon(Icons.Default.ElectricBolt, contentDescription = null, tint = Color(0xFF0F172A), modifier = Modifier.size(14.dp))
-                                    Spacer(modifier = Modifier.width(4.dp))
-                                    Text(text = "NEW DISPATCH", fontWeight = FontWeight.Black, fontSize = 11.sp, color = Color(0xFF0F172A))
-                                }
-                            }
-
-                            Text(
-                                text = "+${(order.deliveryFeeEtb + 20).toInt()} ETB",
-                                fontWeight = FontWeight.Black,
-                                fontSize = 18.sp,
-                                color = MaterialTheme.colorScheme.onPrimaryContainer
-                            )
-                        }
-
-                        Spacer(modifier = Modifier.height(12.dp))
-
-                        Text(
-                            text = "Pickup: ${order.originAddress}",
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 13.sp,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                        Text(
-                            text = "Dropoff: ${order.destinationAddress}",
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 13.sp,
-                            color = TerbEmerald
-                        )
-                        Text(
-                            text = "Items: ${order.itemsSummary}",
-                            fontSize = 11.sp,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-
-                        Spacer(modifier = Modifier.height(14.dp))
-
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            OutlinedButton(
-                                onClick = { viewModel.declineIncomingDispatch() },
-                                shape = RoundedCornerShape(12.dp),
-                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .testTag("driver_decline_button")
-                            ) {
-                                Icon(Icons.Default.Close, contentDescription = null, tint = MaterialTheme.colorScheme.onSurface, modifier = Modifier.size(16.dp))
-                                Spacer(modifier = Modifier.width(4.dp))
-                                Text(
-                                    text = TerbStrings.get("decline_order", language),
-                                    fontSize = 12.sp,
-                                    color = MaterialTheme.colorScheme.onSurface
-                                )
-                            }
-
-                            Button(
-                                onClick = { viewModel.acceptIncomingDispatch() },
-                                shape = RoundedCornerShape(12.dp),
-                                colors = ButtonDefaults.buttonColors(containerColor = TerbYellow, contentColor = Color(0xFF0F172A)),
-                                modifier = Modifier
-                                    .weight(1.3f)
-                                    .testTag("driver_accept_button")
-                            ) {
-                                Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(16.dp))
-                                Spacer(modifier = Modifier.width(4.dp))
-                                Text(text = TerbStrings.get("accept_order", language), fontSize = 13.sp, fontWeight = FontWeight.Black)
-                            }
-                        }
-                    }
-                }
-                Spacer(modifier = Modifier.height(14.dp))
-            }
-        }
-
-        // 5. Live Turn-by-Turn GPS Map Card
-        item {
-            Card(
-                shape = RoundedCornerShape(20.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Column(modifier = Modifier.padding(14.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = TerbStrings.get("live_tracking", language),
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 14.sp,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                        Surface(
-                            shape = RoundedCornerShape(8.dp),
-                            color = MaterialTheme.colorScheme.primaryContainer
-                        ) {
-                            Text(
-                                text = "GPS ACTIVE",
-                                fontSize = 10.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
-                            )
-                        }
-                    }
-
-                    Spacer(modifier = Modifier.height(10.dp))
-
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(230.dp)
-                    ) {
-                        InteractiveMapView(
-                            modifier = Modifier.fillMaxSize(),
-                            originCoord = GeoCoordinate(9.0105, 38.7618),
-                            destCoord = GeoCoordinate(8.9952, 38.7884),
-                            courierProgress = 0.60f,
-                            vehicleType = driverProfile.vehicleType,
-                            showControls = true,
-                            showNavigationHeader = true,
-                            navHeaderTopOffset = 10.dp
-                        )
-                    }
+                TerbCard {
+                    BoldText(tr("today"))
+                    AmountRow(tr("deliveries"), "${today.size}")
+                    AmountRow(tr("you_earned"), etb(today.sumOf { it.courierEarning }), strong = true)
+                    AmountRow(tr("owed_to_shops"), etb(today.sumOf { it.subtotal }))
+                    MutedText(tr("owed_note"), Modifier.padding(top = 4.dp))
                 }
             }
-            Spacer(modifier = Modifier.height(14.dp))
-        }
-
-        // 6. Vehicle Switcher
-        item {
-            Card(
-                shape = RoundedCornerShape(18.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Column(modifier = Modifier.padding(16.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = TerbStrings.get("select_vehicle", language),
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 14.sp,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                        Text(
-                            text = driverProfile.vehicleType.name,
-                            fontSize = 11.sp,
-                            color = MaterialTheme.colorScheme.onPrimaryContainer,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                    }
-
-                    Spacer(modifier = Modifier.height(10.dp))
-
-                    DeliveryVehicleType.values().forEach { vType ->
-                        val isSelected = driverProfile.vehicleType == vType
-                        Card(
-                            shape = RoundedCornerShape(12.dp),
-                            colors = CardDefaults.cardColors(
-                                containerColor = if (isSelected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant
-                            ),
-                            border = if (isSelected) BorderStroke(1.5.dp, TerbYellow) else null,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(vertical = 4.dp)
-                                .clickable { viewModel.updateDriverVehicle(vType) }
-                                .testTag("driver_vehicle_${vType.key}")
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(12.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text(text = vType.emoji, fontSize = 24.sp)
-                                Spacer(modifier = Modifier.width(12.dp))
-                                Column(modifier = Modifier.weight(1f)) {
-                                    val name = if (language == Language.AMHARIC || language == Language.TIGRINYA) vType.labelAm else vType.labelEn
-                                    Text(text = name, fontWeight = FontWeight.Bold, fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurface)
-                                    Text(text = vType.description, fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                }
-                                Text(
-                                    text = "${vType.baseFeeEtb.toInt()} ETB",
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.onPrimaryContainer
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-            Spacer(modifier = Modifier.height(14.dp))
-        }
-
-        // 7. Driver Registration Link
-        item {
-            Card(
-                shape = RoundedCornerShape(18.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable { showSignupModal = true }
-                    .testTag("driver_open_signup_card")
-            ) {
-                Row(
-                    modifier = Modifier.padding(16.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Surface(
-                        shape = CircleShape,
-                        color = TerbYellow,
-                        modifier = Modifier.size(42.dp)
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(Icons.Default.Person, contentDescription = null, tint = Color(0xFF0F172A))
-                        }
-                    }
-                    Spacer(modifier = Modifier.width(14.dp))
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = TerbStrings.get("driver_signup", language),
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 14.sp,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                        Text(
-                            text = "Register a new vehicle or update zone",
-                            fontSize = 11.sp,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                    Text(text = "➔", fontSize = 18.sp, color = MaterialTheme.colorScheme.onPrimaryContainer)
-                }
+            if (active.isNotEmpty()) { item { SectionTitle(tr("your_deliveries")) }; items(active, key = { it.id }) { ActiveJob(it, viewModel) } }
+            if (d.online) {
+                item { SectionTitle(tr("open_jobs")) }
+                if (jobs.isEmpty()) item { MutedText(tr("no_jobs")) }
+                items(jobs, key = { "job_" + it.id }) { JobCard(it, busy) { viewModel.claimOrder(it.id) } }
             }
         }
     }
+}
 
-    // Driver Registration Modal Sheet with Zone Picker
-    if (showSignupModal) {
-        ModalBottomSheet(
-            onDismissRequest = { showSignupModal = false },
-            sheetState = sheetState,
-            containerColor = MaterialTheme.colorScheme.surface
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .navigationBarsPadding()
-                    .padding(horizontal = 20.dp, vertical = 12.dp)
-            ) {
-                Text(
-                    text = "Terb Captain Signup",
-                    style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-                Text(
-                    text = "Deliver on your bicycle, e-scooter, motorbike, or van.",
-                    fontSize = 12.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+@Composable
+private fun Route(o: Order) {
+    MutedText(tr("pkg_pickup")); BoldText(if (o.isParcel) o.originAddress else "${o.storeName}, ${o.originAddress}")
+    Spacer(Modifier.height(6.dp))
+    MutedText(tr("pkg_dropoff")); BoldText(o.destinationAddress)
+}
 
-                Spacer(modifier = Modifier.height(14.dp))
+@Composable
+private fun JobCard(o: Order, busy: Boolean, onAccept: () -> Unit) {
+    TerbCard(Modifier.testTag("job_${o.orderNo}")) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            BoldText("${o.vehicle.emoji} ${o.title()}", Modifier.weight(1f)); Text("+${etb(o.courierEarning)}", fontWeight = FontWeight.Black, color = TerbEmerald)
+        }
+        MutedText(tr("km", "%.1f".format(java.util.Locale.US, Geo.distanceKm(o.origin, o.destination))))
+        Spacer(Modifier.height(6.dp))
+        Route(o)
+        Spacer(Modifier.height(10.dp))
+        TerbButton(tr("accept_order"), onAccept, Modifier.fillMaxWidth().testTag("job_accept_${o.orderNo}"), enabled = !busy)
+    }
+}
 
-                OutlinedTextField(
-                    value = regFullName,
-                    onValueChange = { regFullName = it },
-                    label = { Text("Full Name") },
-                    shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("driver_signup_name"),
-                    singleLine = true
-                )
-                Spacer(modifier = Modifier.height(8.dp))
-                OutlinedTextField(
-                    value = regPhone,
-                    onValueChange = { regPhone = it },
-                    label = { Text("Phone Number") },
-                    shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("driver_signup_phone"),
-                    singleLine = true
-                )
-                Spacer(modifier = Modifier.height(8.dp))
-                OutlinedTextField(
-                    value = regPlate,
-                    onValueChange = { regPlate = it },
-                    label = { Text("Plate / Bike ID") },
-                    shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("driver_signup_plate"),
-                    singleLine = true
-                )
+@Composable
+private fun ActiveJob(o: Order, viewModel: TerbViewModel) {
+    val context = LocalContext.current
+    val busy by viewModel.busy.collectAsStateWithLifecycle()
+    val contact by remember(o.id) { viewModel.contact(o.id) }.collectAsStateWithLifecycle(null)
+    var askPin by remember { mutableStateOf(false) }
+    val beforePickup = o.status == OrderStatus.PLACED || o.status == OrderStatus.PREPARING
 
-                Spacer(modifier = Modifier.height(12.dp))
-                Text(text = "Preferred Zone", fontWeight = FontWeight.Bold, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurface)
-                Spacer(modifier = Modifier.height(6.dp))
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    items(zoneOptions) { zone ->
-                        val selected = regZone == zone
-                        Surface(
-                            shape = RoundedCornerShape(10.dp),
-                            color = if (selected) TerbYellow else MaterialTheme.colorScheme.surfaceVariant,
-                            modifier = Modifier.clickable { regZone = zone }
-                        ) {
-                            Text(
-                                text = zone,
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = if (selected) Color(0xFF0F172A) else MaterialTheme.colorScheme.onSurface,
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)
-                            )
-                        }
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(12.dp))
-                Text(text = "Vehicle Type", fontWeight = FontWeight.Bold, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurface)
-                Spacer(modifier = Modifier.height(6.dp))
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    DeliveryVehicleType.values().forEach { v ->
-                        val isSel = regVehicleType == v
-                        Surface(
-                            shape = RoundedCornerShape(10.dp),
-                            color = if (isSel) TerbYellow else MaterialTheme.colorScheme.surfaceVariant,
-                            modifier = Modifier
-                                .weight(1f)
-                                .clickable { regVehicleType = v }
-                        ) {
-                            Column(
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                modifier = Modifier.padding(vertical = 8.dp)
-                            ) {
-                                Text(text = v.emoji, fontSize = 18.sp)
-                                Text(
-                                    text = v.labelEn.substringBefore(" "),
-                                    fontSize = 10.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = if (isSel) Color(0xFF0F172A) else MaterialTheme.colorScheme.onSurface
-                                )
-                            }
-                        }
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(18.dp))
-
-                Button(
-                    onClick = {
-                        val newProfile = DriverProfile(
-                            fullName = regFullName.ifBlank { "Captain Dawit" },
-                            phone = regPhone.ifBlank { "+251 92 876 5432" },
-                            vehicleType = regVehicleType,
-                            vehiclePlate = regPlate.ifBlank { "AA 2-B45920" },
-                            cityZone = regZone
-                        )
-                        viewModel.registerDriver(newProfile)
-                        showSignupModal = false
-                    },
-                    shape = RoundedCornerShape(14.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = TerbYellow, contentColor = Color(0xFF0F172A)),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(50.dp)
-                        .testTag("driver_signup_submit")
-                ) {
-                    Text(text = "Complete & Start Driving", fontWeight = FontWeight.Black, fontSize = 13.sp)
-                }
-                Spacer(modifier = Modifier.height(16.dp))
-            }
+    TerbCard(Modifier.testTag("active_${o.orderNo}"), border = TerbEmerald) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) { BoldText(o.orderNo); Text(tr("status_" + o.status.key), style = MaterialTheme.typography.labelLarge, color = TerbEmerald) }
+        MutedText(o.summary())
+        if (!o.isParcel && beforePickup) MutedText(tr(if (o.ready) "food_ready" else "food_cooking"))
+        Spacer(Modifier.height(6.dp))
+        Route(o)
+        contact?.instructions?.takeIf { it.isNotBlank() }?.let { MutedText("📝 $it", Modifier.padding(top = 6.dp)) }
+        HorizontalDivider(Modifier.padding(vertical = 8.dp), color = MaterialTheme.colorScheme.outline)
+        AmountRow(tr("collect"), etb(o.total), strong = true)
+        MutedText(tr("pay_" + o.payment.key))
+        if (!o.isParcel) AmountRow(tr("pay_shop"), etb(o.subtotal))
+        Spacer(Modifier.height(8.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            TerbButton(
+                tr("directions"), { context.openDirections(if (beforePickup) o.origin else o.destination) }, Modifier.weight(1f), icon = Icons.Default.Directions,
+                container = MaterialTheme.colorScheme.surfaceVariant, contentColor = MaterialTheme.colorScheme.onSurface
+            )
+            val phone = contact?.receiverPhone?.takeIf { it.isNotBlank() && !beforePickup } ?: contact?.customerPhone
+            TerbButton(tr("call_courier"), { phone?.let { context.dial(it) } }, Modifier.weight(1f), enabled = phone != null, icon = Icons.Default.Call, container = MaterialTheme.colorScheme.surfaceVariant, contentColor = MaterialTheme.colorScheme.onSurface)
+        }
+        TextButton(onClick = { viewModel.openChat(o.id, ChatChannel.COURIER) }) { Text("💬 " + tr("chat_customer"), color = MaterialTheme.colorScheme.onSurface) }
+        o.courierNext?.let { next ->
+            TerbButton(
+                tr("do_" + next.key), { if (next == OrderStatus.ARRIVED) askPin = true else viewModel.advanceOrder(o) },
+                Modifier.fillMaxWidth().testTag("active_next_${o.orderNo}"), enabled = !busy, container = TerbEmeraldDark, contentColor = Color.White
+            )
+        }
+        if (o.courierCanRelease) TextButton(onClick = { viewModel.releaseOrder(o.id) }, enabled = !busy, modifier = Modifier.fillMaxWidth()) { Text(tr("release_job"), color = MaterialTheme.colorScheme.onSurfaceVariant) }
+    }
+    if (askPin) {
+        var pin by remember { mutableStateOf("") }
+        ConfirmDialog(tr("delivery_code"), tr("ask_code"), tr("do_arrived"), onConfirm = { if (pin.length == 4) { askPin = false; viewModel.deliverOrder(o.id, pin) } }, onDismiss = { askPin = false }) {
+            TerbField(pin, { v -> pin = v.filter { it in '0'..'9' }.take(4) }, tr("delivery_code"), Modifier.padding(top = 12.dp).testTag("pin_input"), keyboard = KeyboardType.NumberPassword)
         }
     }
+}
 
-    // Cashout to Telebirr Modal
-    if (showCashoutModal) {
-        ModalBottomSheet(
-            onDismissRequest = { showCashoutModal = false },
-            sheetState = sheetState,
-            containerColor = MaterialTheme.colorScheme.surface
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .navigationBarsPadding()
-                    .padding(horizontal = 20.dp, vertical = 12.dp)
-            ) {
-                Text(
-                    text = "Cashout to Telebirr",
-                    style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-                Spacer(modifier = Modifier.height(8.dp))
-                Text(
-                    text = "Available Today: ${driverProfile.todayEarningsEtb.toInt()} ETB",
-                    fontSize = 15.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onPrimaryContainer
-                )
-
-                Spacer(modifier = Modifier.height(16.dp))
-
-                Button(
-                    onClick = {
-                        viewModel.cashoutDriverEarnings()
-                        showCashoutModal = false
-                    },
-                    enabled = driverProfile.todayEarningsEtb > 0.0,
-                    shape = RoundedCornerShape(14.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = TelebirrBlue, contentColor = Color.White),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(50.dp)
-                        .testTag("driver_confirm_cashout")
-                ) {
-                    Text(text = "Instant Telebirr Payout", fontWeight = FontWeight.Bold)
-                }
-                Spacer(modifier = Modifier.height(16.dp))
+@Composable
+private fun DriverForm(current: DriverProfile?, viewModel: TerbViewModel, onDone: () -> Unit) {
+    val profile by viewModel.profile.collectAsStateWithLifecycle()
+    val busy by viewModel.busy.collectAsStateWithLifecycle()
+    val language = LocalLanguage.current
+    var name by rememberSaveable { mutableStateOf(current?.name ?: profile?.name.orEmpty()) }
+    var phone by rememberSaveable { mutableStateOf(current?.phone ?: profile?.phone.orEmpty()) }
+    var plate by rememberSaveable { mutableStateOf(current?.plate.orEmpty()) }
+    var zone by rememberSaveable { mutableStateOf(current?.zone.orEmpty()) }
+    var vehicle by rememberSaveable { mutableStateOf(current?.vehicle ?: DeliveryVehicleType.MOTORBIKE) }
+    LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        item { BoldText(tr("driver_signup")); MutedText(tr("driver_signup_text")) }
+        item { TerbField(name, { name = it }, tr("full_name"), Modifier.testTag("driver_name")) }
+        item { TerbField(phone, { phone = it }, tr("phone"), Modifier.testTag("driver_phone"), keyboard = KeyboardType.Phone) }
+        item { TerbField(plate, { plate = it }, tr("plate"), Modifier.testTag("driver_plate")) }
+        item { TerbField(zone, { zone = it }, tr("zone"), Modifier.testTag("driver_zone")) }
+        item {
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                items(DeliveryVehicleType.entries) { v -> TerbChip("${v.emoji} ${v.displayName(language)}", v == vehicle, { vehicle = v }) }
             }
         }
+        item { TerbButton(tr("send_application"), { viewModel.saveDriver(name, phone, plate, vehicle, zone); onDone() }, Modifier.fillMaxWidth().testTag("driver_submit"), enabled = !busy) }
     }
 }

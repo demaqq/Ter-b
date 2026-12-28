@@ -3,6 +3,8 @@ package com.example.ui.theme
 import androidx.compose.ui.graphics.Color
 
 // Terb Warm Gold & Amber
+/** Text and icons on yellow. */
+val TerbInk = Color(0xFF0F172A)
 val TerbYellow = Color(0xFFFFB800)
 val TerbYellowDark = Color(0xFFD97706)
 val TerbGoldText = Color(0xFFB45309)

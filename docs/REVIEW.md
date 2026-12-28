@@ -1,0 +1,45 @@
+# Code review and changes (version 1.1.0)
+
+## Found in version 1.0
+
+**Stopped it from being a real service**
+- No server or login. Orders stayed on the phone; every user was "Kebede Tadesse".
+- Wallet started at 1,250 ETB on every restart; top-ups and promo codes created money; Telebirr, CBE and Chapa orders went through unpaid.
+- Courier movement, chat replies, traffic, nearby couriers and turn-by-turn directions were scripted.
+- Real businesses were listed with invented ratings, prices and menus.
+- Shops had no way to see orders.
+
+**Bugs**
+- Delivery fee shown on the shop (for example 30 ETB) was not the one charged (50 ETB).
+- A cart could mix shops; only the first was put on the order.
+- 4-digit order numbers with "replace on conflict": a new order could overwrite an old one.
+- Double tap on checkout ordered twice.
+- An unknown address was silently placed in Bole.
+- Parcels were pre-filled with example phone numbers.
+- Couriers were paid on accepting, not delivering.
+- Cart, language, theme and favourites were lost on restart. Back button lost its place or closed the app.
+- Most text was English for Oromo, Tigrinya and Somali users.
+
+**Build and security**
+- A fresh clone did not build (missing `debug.keystore`), and there was no `gradlew.bat`.
+- App Check debug provider was included in release builds.
+- Addresses and phone numbers were included in cloud backups.
+- Location permission was requested in the manifest but never used.
+- Database upgrades would have erased all data. Release builds were not shrunk.
+
+## Decisions worth knowing
+
+- **Payment is at the door:** cash, Telebirr or CBE Birr to the courier. Nothing is charged in the app.
+- **Delivery needs a code.** The customer sees a 4-digit code; the order closes only when the courier enters it. The courier cannot read it.
+- **The shop must accept** before a courier is called. After 10 minutes without an answer the customer is told they can cancel.
+- **Flat fees**, as before, now stored in the database. There is no distance pricing yet.
+- **Up to 12 different items per order**, 50 of each. Firestore limits how much one rule check can do.
+- **Private by default:** phone numbers and door instructions are visible only to the customer, the shop and the assigned courier.
+
+## Known limits
+
+- Shops and couriers get no alert when the app is closed (see SETUP.md).
+- Ratings are saved on orders but not yet averaged or shown on shops.
+- Approving couriers and adding shops is done in the Firebase console.
+- The Oromo, Tigrinya and Somali texts need a native speaker's check. Shop and courier screens are in Amharic and English only.
+- The drawn map is an approximation; use a Google Maps key for real streets.

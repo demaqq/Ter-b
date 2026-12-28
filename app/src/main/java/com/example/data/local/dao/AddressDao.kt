@@ -15,8 +15,8 @@ interface AddressDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertAddress(address: SavedAddressEntity)
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
-    suspend fun insertAll(addresses: List<SavedAddressEntity>)
+    @Query("DELETE FROM saved_addresses")
+    suspend fun deleteAll()
 
     @Query("DELETE FROM saved_addresses WHERE id = :id")
     suspend fun deleteAddress(id: String)

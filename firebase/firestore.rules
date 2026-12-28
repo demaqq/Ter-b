@@ -1,0 +1,264 @@
+rules_version = '2';
+
+// Terb Delivery - Firestore security rules.
+// The app is never trusted with money: every order is re-priced here from the
+// shop's own menu and the fees in config/app, and every status change is tied
+// to the one role that is allowed to make it.
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ---------- helpers ----------
+    function signedIn() { return request.auth != null; }
+    function uid() { return request.auth.uid; }
+    function isAdmin() {
+      return signedIn() && exists(/databases/$(database)/documents/admins/$(uid()));
+    }
+    function config() {
+      return get(/databases/$(database)/documents/config/app).data;
+    }
+    function driver() {
+      return get(/databases/$(database)/documents/drivers/$(uid())).data;
+    }
+    function isApprovedDriver() {
+      return signedIn()
+        && exists(/databases/$(database)/documents/drivers/$(uid()))
+        && driver().approved == true;
+    }
+    function str(v, max) { return v is string && v.size() > 0 && v.size() <= max; }
+    function optStr(v, max) { return v is string && v.size() <= max; }
+    function phone(v) { return v is string && v.matches('^\\+251[79][0-9]{8}$'); }
+    function inEthiopia(lat, lng) {
+      return lat is number && lng is number && lat > 3 && lat < 15 && lng > 32 && lng < 48;
+    }
+
+    // ---------- reference data ----------
+    match /config/{doc} {
+      allow read: if true;
+      allow write: if isAdmin();
+    }
+    match /admins/{id} {
+      allow get: if signedIn() && uid() == id;
+      // Admins are added by hand in the Firebase console only.
+      allow write: if false;
+    }
+
+    match /stores/{storeId} {
+      allow read: if resource.data.published == true
+        || (signedIn() && uid() in resource.data.ownerIds)
+        || isAdmin();
+      allow create, delete: if isAdmin();
+      allow update: if isAdmin()
+        || (signedIn() && uid() in resource.data.ownerIds
+            && request.resource.data.diff(resource.data).affectedKeys()
+                 .hasOnly(['isOpen', 'menu', 'updatedAt'])
+            && request.resource.data.isOpen is bool
+            && request.resource.data.menu is map
+            && request.resource.data.menu.size() <= 200);
+    }
+
+    // ---------- people ----------
+    match /users/{id} {
+      allow read: if signedIn() && (uid() == id || isAdmin());
+      allow create, update: if signedIn() && uid() == id
+        && request.resource.data.keys().hasOnly(['name', 'phone', 'updatedAt'])
+        && str(request.resource.data.name, 60)
+        && phone(request.resource.data.phone);
+      allow delete: if signedIn() && uid() == id;
+    }
+
+    match /drivers/{id} {
+      function validDriver(d) {
+        return d.keys().hasOnly(['name', 'phone', 'plate', 'vehicleType', 'zone', 'approved', 'online', 'updatedAt'])
+          && str(d.name, 60) && phone(d.phone) && str(d.plate, 20) && str(d.zone, 60)
+          && d.vehicleType in ['bike_normal', 'ebike_scooter', 'motorbike', 'car_van']
+          && d.online is bool && d.approved is bool;
+      }
+      allow read: if signedIn() && (uid() == id || isAdmin());
+      allow create: if signedIn() && uid() == id
+        && validDriver(request.resource.data) && request.resource.data.approved == false;
+      // Going on/offline keeps approval. Changing identity or vehicle needs a new approval.
+      allow update: if isAdmin() || (signedIn() && uid() == id
+        && validDriver(request.resource.data)
+        && (request.resource.data.approved == false
+            || (request.resource.data.approved == resource.data.approved
+                && request.resource.data.diff(resource.data).affectedKeys()
+                     .hasOnly(['online', 'zone', 'updatedAt']))));
+      allow delete: if signedIn() && (uid() == id || isAdmin());
+    }
+
+    // ---------- orders ----------
+    match /orders/{orderId} {
+      // The order carries an exact copy of the ordered menu entries ("menu") plus
+      // lines of {id, qty, note}. One map diff proves names and prices are the
+      // shop's own; the lines then only need multiplying. Rules have no loops,
+      // so the 12 possible lines are unrolled. Firestore stops at 1000
+      // expressions per write: re-run the 12-line test after touching this.
+      function amount(l, menu) {
+        return menu[l.id].available == true && l.qty is int && l.qty > 0 && l.qty <= 50 && l.note.size() <= 140
+          ? menu[l.id].price * l.qty : -10000000;
+      }
+      function subtotal(l, m, n) {
+        return amount(l[0], m)
+          + (n > 1 ? amount(l[1], m) : 0) + (n > 2 ? amount(l[2], m) : 0)
+          + (n > 3 ? amount(l[3], m) + (n > 4 ? amount(l[4], m) : 0) + (n > 5 ? amount(l[5], m) : 0) : 0)
+          + (n > 6 ? amount(l[6], m) + (n > 7 ? amount(l[7], m) : 0) + (n > 8 ? amount(l[8], m) : 0) : 0)
+          + (n > 9 ? amount(l[9], m) + (n > 10 ? amount(l[10], m) : 0) + (n > 11 ? amount(l[11], m) : 0) : 0);
+      }
+
+      // Courier, rating and closing fields must be absent on a new order.
+      function commonOk(d, cfg) {
+        return cfg.acceptingOrders == true
+          && d.keys().hasOnly(['type', 'orderNo', 'customerId', 'customerName', 'storeId', 'storeName',
+               'storeOwnerIds', 'lines', 'menu', 'parcelType', 'subtotal', 'deliveryFee', 'tip', 'total',
+               'vehicleType', 'payment', 'status', 'ready', 'awaitingCourier', 'originLat', 'originLng',
+               'originAddress', 'destLat', 'destLng', 'destAddress', 'createdAt', 'updatedAt'])
+          && d.customerId == request.auth.uid
+          && d.status == 'placed' && d.ready == false
+          && d.createdAt == request.time && d.updatedAt == request.time
+          && d.payment in ['cash', 'telebirr', 'cbe_birr']
+          && d.tip is int && d.tip >= 0 && d.tip <= 1000
+          && d.total == d.subtotal + d.deliveryFee + d.tip
+          && d.customerName.size() <= 60 && d.orderNo.size() <= 20
+          && d.originAddress.size() <= 200 && d.destAddress.size() > 0 && d.destAddress.size() <= 200
+          && d.destLat > 3 && d.destLat < 15 && d.destLng > 32 && d.destLng < 48;
+      }
+      function storeOrderOk(d, cfg, store) {
+        return store.published == true && store.isOpen == true
+          && d.storeName == store.name && d.storeOwnerIds == store.ownerIds
+          && d.originLat == store.lat && d.originLng == store.lng
+          && d.awaitingCourier == false && d.parcelType == ''
+          && d.lines.size() <= 12
+          && d.menu.diff(store.menu).affectedKeys().hasOnly(store.menu.keys().removeAll(d.menu.keys()))
+          && d.subtotal is int && d.subtotal == subtotal(d.lines, d.menu, d.lines.size())
+          && d.deliveryFee == cfg.vehicleFees[d.vehicleType];
+      }
+      function parcelOrderOk(d, cfg) {
+        return d.storeId == '' && d.storeName == '' && d.storeOwnerIds == []
+          && d.lines == [] && d.menu.size() == 0 && d.subtotal == 0 && d.awaitingCourier == true
+          && inEthiopia(d.originLat, d.originLng) && d.originAddress.size() > 0
+          && d.deliveryFee == cfg.vehicleFees[d.vehicleType] + cfg.parcelPrices[d.parcelType];
+      }
+      function createOk(d, cfg) {
+        return commonOk(d, cfg)
+          && existsAfter(/databases/$(database)/documents/orders/$(orderId)/private/contact)
+          && existsAfter(/databases/$(database)/documents/orders/$(orderId)/private/pin)
+          && (d.type == 'store'
+                ? storeOrderOk(d, cfg, get(/databases/$(database)/documents/stores/$(d.storeId)).data)
+                : (d.type == 'parcel' && parcelOrderOk(d, cfg)));
+      }
+
+      // ----- who may change what (d = new data, r = stored data) -----
+      function changes(d, r, keys) {
+        return d.updatedAt == request.time
+          && d.diff(r).affectedKeys().hasOnly(keys.concat(['updatedAt']));
+      }
+      function noCourier(r) { return r.get('courierId', '') == ''; }
+
+      function customerMay(d, r) {
+        return r.customerId == uid() && (
+          // cancel, until the shop accepts or a courier takes it
+          (r.status == 'placed' && noCourier(r) && d.status == 'cancelled'
+            && d.awaitingCourier == false && str(d.cancelReason, 200)
+            && changes(d, r, ['status', 'cancelReason', 'awaitingCourier']))
+          // rate once after delivery
+          || (r.status == 'arrived' && !('rating' in r)
+            && d.rating is int && d.rating >= 1 && d.rating <= 5 && changes(d, r, ['rating'])));
+      }
+      function storeMay(d, r) {
+        return uid() in r.storeOwnerIds && (
+          (r.status == 'placed' && d.status == 'preparing' && d.awaitingCourier == true
+            && changes(d, r, ['status', 'awaitingCourier']))
+          || (r.status == 'preparing' && d.ready == true && changes(d, r, ['ready']))
+          || (r.status in ['placed', 'preparing'] && noCourier(r)
+            && d.status == 'cancelled' && d.awaitingCourier == false && str(d.cancelReason, 200)
+            && changes(d, r, ['status', 'cancelReason', 'awaitingCourier'])));
+      }
+      function claimOk(d, r) {
+        return r.awaitingCourier == true && noCourier(r) && r.customerId != uid()
+          && d.courierId == uid() && d.awaitingCourier == false
+          && isApprovedDriver()
+          && d.courierName == driver().name && d.courierPhone == driver().phone
+          && d.courierPlate == driver().plate
+          && changes(d, r, ['courierId', 'courierName', 'courierPhone', 'courierPlate', 'awaitingCourier']);
+      }
+      function courierMay(d, r) {
+        return r.get('courierId', '') == uid() && (
+          // hand the job back before pickup
+          (r.status in ['placed', 'preparing'] && d.courierId == '' && d.awaitingCourier == true
+            && d.courierName == '' && d.courierPhone == '' && d.courierPlate == ''
+            && !('courierLat' in d) && !('courierLng' in d) && !('courierAt' in d)
+            && changes(d, r, ['courierId', 'courierName', 'courierPhone', 'courierPlate', 'awaitingCourier',
+                              'courierLat', 'courierLng', 'courierAt']))
+          || (r.status == (r.type == 'store' ? 'preparing' : 'placed')
+            && d.status == 'picked' && changes(d, r, ['status']))
+          || (r.status == 'picked' && d.status == 'on_the_way' && changes(d, r, ['status']))
+          // delivery needs the customer's 4-digit code
+          || (r.status == 'on_the_way' && d.status == 'arrived' && d.deliveredAt == request.time
+            && d.handoverPin == get(/databases/$(database)/documents/orders/$(orderId)/private/pin).data.pin
+            && changes(d, r, ['status', 'deliveredAt', 'handoverPin']))
+          || (r.status in ['placed', 'preparing', 'picked', 'on_the_way']
+            && inEthiopia(d.courierLat, d.courierLng) && d.courierAt == request.time
+            && changes(d, r, ['courierLat', 'courierLng', 'courierAt'])));
+      }
+
+      function isParty(d) {
+        return d.customerId == uid() || uid() in d.storeOwnerIds || d.get('courierId', '') == uid();
+      }
+
+      allow read: if signedIn() && (isParty(resource.data) || isAdmin()
+        || (resource.data.awaitingCourier == true && isApprovedDriver()));
+      allow create: if signedIn() && createOk(request.resource.data, config());
+      allow update: if signedIn() && (isAdmin()
+        || customerMay(request.resource.data, resource.data)
+        || storeMay(request.resource.data, resource.data)
+        || courierMay(request.resource.data, resource.data)
+        || claimOk(request.resource.data, resource.data));
+      allow delete: if false;
+
+      // Phone numbers and door instructions: only the people handling this order.
+      match /private/contact {
+        allow read: if signedIn()
+          && (isParty(get(/databases/$(database)/documents/orders/$(orderId)).data) || isAdmin());
+        allow create: if signedIn()
+          && !exists(/databases/$(database)/documents/orders/$(orderId))
+          && getAfter(/databases/$(database)/documents/orders/$(orderId)).data.customerId == uid()
+          && request.resource.data.keys().hasOnly(['customerPhone', 'receiverPhone', 'instructions'])
+          && phone(request.resource.data.customerPhone)
+          && (request.resource.data.receiverPhone == '' || phone(request.resource.data.receiverPhone))
+          && optStr(request.resource.data.instructions, 300);
+      }
+      // The delivery code: the courier must never be able to read it.
+      match /private/pin {
+        allow read: if signedIn()
+          && (get(/databases/$(database)/documents/orders/$(orderId)).data.customerId == uid() || isAdmin());
+        allow create: if signedIn()
+          && !exists(/databases/$(database)/documents/orders/$(orderId))
+          && getAfter(/databases/$(database)/documents/orders/$(orderId)).data.customerId == uid()
+          && request.resource.data.keys().hasOnly(['pin'])
+          && request.resource.data.pin.matches('^[0-9]{4}$');
+      }
+
+      match /messages/{messageId} {
+        function order() { return get(/databases/$(database)/documents/orders/$(orderId)).data; }
+        function inChannel(channel) {
+          return order().customerId == uid()
+            || (channel == 'courier' && order().courierId == uid())
+            || (channel == 'store' && uid() in order().storeOwnerIds)
+            || isAdmin();
+        }
+        allow read: if signedIn() && inChannel(resource.data.channel);
+        allow create: if signedIn()
+          && request.resource.data.keys().hasOnly(['channel', 'senderId', 'text', 'at'])
+          && request.resource.data.channel in ['courier', 'store']
+          && request.resource.data.senderId == uid()
+          && str(request.resource.data.text, 500)
+          && request.resource.data.at == request.time
+          && inChannel(request.resource.data.channel);
+        allow update, delete: if false;
+      }
+    }
+
+    // Anything not listed above is closed.
+    match /{document=**} { allow read, write: if false; }
+  }
+}

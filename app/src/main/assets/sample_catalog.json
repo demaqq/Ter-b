@@ -1,0 +1,342 @@
+{
+ "config": {
+  "acceptingOrders": true,
+  "vehicleFees": {
+   "bike_normal": 30,
+   "ebike_scooter": 40,
+   "motorbike": 50,
+   "car_van": 120
+  },
+  "parcelPrices": {
+   "pkg_doc": 70,
+   "pkg_box": 120,
+   "pkg_food": 90,
+   "pkg_fragile": 150
+  },
+  "supportPhone": "",
+  "privacyUrl": ""
+ },
+ "stores": {
+  "sample_kitchen": {
+   "name": "Sample Kitchen",
+   "nameAm": "ናሙና የባህል ምግብ ቤት",
+   "category": "food_restaurants",
+   "address": "Bole Medhanialem Road, Addis Ababa",
+   "neighborhood": "Bole",
+   "emoji": "🍲",
+   "tags": [
+    "Traditional",
+    "Kitfo",
+    "Tibs"
+   ],
+   "lat": 8.9952,
+   "lng": 38.7884,
+   "prepMinutes": 20,
+   "isOpen": true,
+   "published": true,
+   "ownerIds": [],
+   "menu": {
+    "m01": {
+     "name": "Special Kitfo",
+     "nameAm": "ልዩ ክትፎ",
+     "description": "Minced lean beef with spiced butter and mitmita, served with kocho and ayib.",
+     "price": 480,
+     "emoji": "🥩",
+     "imageUrl": "",
+     "available": true,
+     "popular": true,
+     "vegetarian": false
+    },
+    "m02": {
+     "name": "Shekla Tibs",
+     "nameAm": "የሸክላ ጥብስ",
+     "description": "Sizzling beef with rosemary, red onion, garlic and jalapeño on a clay stove.",
+     "price": 450,
+     "emoji": "🥘",
+     "imageUrl": "",
+     "available": true,
+     "popular": true,
+     "vegetarian": false
+    },
+    "m03": {
+     "name": "Doro Wat",
+     "nameAm": "ዶሮ ወጥ",
+     "description": "Slow-cooked berbere chicken stew with boiled egg and fresh cheese.",
+     "price": 520,
+     "emoji": "🍗",
+     "imageUrl": "",
+     "available": true,
+     "popular": true,
+     "vegetarian": false
+    },
+    "m04": {
+     "name": "Fasting Beyaynetu",
+     "nameAm": "የፆም በያይነቱ",
+     "description": "Lentils, split peas, greens, shiro and beetroot on teff injera.",
+     "price": 320,
+     "emoji": "🥗",
+     "imageUrl": "",
+     "available": true,
+     "popular": false,
+     "vegetarian": true
+    }
+   }
+  },
+  "sample_burger": {
+   "name": "Sample Burger",
+   "nameAm": "ናሙና በርገር",
+   "category": "food_restaurants",
+   "address": "Sarbet, Addis Ababa",
+   "neighborhood": "Sarbet",
+   "emoji": "🍔",
+   "tags": [
+    "Burgers",
+    "Fries"
+   ],
+   "lat": 8.998,
+   "lng": 38.736,
+   "prepMinutes": 15,
+   "isOpen": true,
+   "published": true,
+   "ownerIds": [],
+   "menu": {
+    "m01": {
+     "name": "Double Cheese Burger",
+     "nameAm": "ደብል ቺዝ በርገር",
+     "description": "Two beef patties, cheddar, spicy sauce and caramelised onion.",
+     "price": 380,
+     "emoji": "🍔",
+     "imageUrl": "",
+     "available": true,
+     "popular": true,
+     "vegetarian": false
+    },
+    "m02": {
+     "name": "Fries",
+     "nameAm": "የድንች ጥብስ",
+     "description": "Hand-cut fries with rosemary salt and mayo.",
+     "price": 150,
+     "emoji": "🍟",
+     "imageUrl": "",
+     "available": true,
+     "popular": false,
+     "vegetarian": true
+    },
+    "m03": {
+     "name": "Avocado Burger",
+     "nameAm": "አቮካዶ በርገር",
+     "description": "Beef patty, avocado, garlic mayo, tomato and lettuce.",
+     "price": 410,
+     "emoji": "🥑",
+     "imageUrl": "",
+     "available": true,
+     "popular": true,
+     "vegetarian": false
+    }
+   }
+  },
+  "sample_market": {
+   "name": "Sample Market",
+   "nameAm": "ናሙና ሱፐርማርኬት",
+   "category": "groceries",
+   "address": "Kazanchis, Addis Ababa",
+   "neighborhood": "Kazanchis",
+   "emoji": "🛒",
+   "tags": [
+    "Groceries",
+    "Fruit",
+    "Dairy"
+   ],
+   "lat": 9.0195,
+   "lng": 38.7725,
+   "prepMinutes": 15,
+   "isOpen": true,
+   "published": true,
+   "ownerIds": [],
+   "menu": {
+    "m01": {
+     "name": "Honey 1 kg",
+     "nameAm": "ማር 1 ኪ.ግ",
+     "description": "Raw highland honey.",
+     "price": 650,
+     "emoji": "🍯",
+     "imageUrl": "",
+     "available": true,
+     "popular": true,
+     "vegetarian": true
+    },
+    "m02": {
+     "name": "Fresh Milk 1 L",
+     "nameAm": "ወተት 1 ሊትር",
+     "description": "Pasteurised whole cow milk.",
+     "price": 95,
+     "emoji": "🥛",
+     "imageUrl": "",
+     "available": true,
+     "popular": false,
+     "vegetarian": true
+    },
+    "m03": {
+     "name": "Avocado and Mango 2 kg",
+     "nameAm": "አቮካዶ እና ማንጎ 2 ኪ.ግ",
+     "description": "Ripe avocados and mangoes.",
+     "price": 280,
+     "emoji": "🥭",
+     "imageUrl": "",
+     "available": true,
+     "popular": false,
+     "vegetarian": true
+    },
+    "m04": {
+     "name": "Berbere 500 g",
+     "nameAm": "በርበሬ 500 ግ",
+     "description": "Spice blend for home cooking.",
+     "price": 220,
+     "emoji": "🌶️",
+     "imageUrl": "",
+     "available": true,
+     "popular": false,
+     "vegetarian": true
+    }
+   }
+  },
+  "sample_bakery": {
+   "name": "Sample Coffee and Bakery",
+   "nameAm": "ናሙና ቡና እና ዳቦ",
+   "category": "cafe_bakery",
+   "address": "Piassa, Addis Ababa",
+   "neighborhood": "Piassa",
+   "emoji": "☕",
+   "tags": [
+    "Coffee",
+    "Pastry",
+    "Cake"
+   ],
+   "lat": 9.035,
+   "lng": 38.752,
+   "prepMinutes": 10,
+   "isOpen": true,
+   "published": true,
+   "ownerIds": [],
+   "menu": {
+    "m01": {
+     "name": "Double Macchiato",
+     "nameAm": "ደብል ማኪያቶ",
+     "description": "Dark roast espresso with steamed milk.",
+     "price": 75,
+     "emoji": "☕",
+     "imageUrl": "",
+     "available": true,
+     "popular": true,
+     "vegetarian": true
+    },
+    "m02": {
+     "name": "Butter Croissant",
+     "nameAm": "ክሮሳንት",
+     "description": "Baked every morning.",
+     "price": 90,
+     "emoji": "🥐",
+     "imageUrl": "",
+     "available": true,
+     "popular": false,
+     "vegetarian": true
+    },
+    "m03": {
+     "name": "Black Forest Slice",
+     "nameAm": "ብላክ ፎረስት ኬክ",
+     "description": "Chocolate sponge with cherries and cream.",
+     "price": 160,
+     "emoji": "🍰",
+     "imageUrl": "",
+     "available": true,
+     "popular": true,
+     "vegetarian": true
+    }
+   }
+  },
+  "sample_pharmacy": {
+   "name": "Sample Pharmacy",
+   "nameAm": "ናሙና መድሃኒት ቤት",
+   "category": "pharmacy",
+   "address": "Mexico Square, Addis Ababa",
+   "neighborhood": "Mexico",
+   "emoji": "💊",
+   "tags": [
+    "First aid",
+    "Baby care"
+   ],
+   "lat": 9.008,
+   "lng": 38.745,
+   "prepMinutes": 10,
+   "isOpen": true,
+   "published": true,
+   "ownerIds": [],
+   "menu": {
+    "m01": {
+     "name": "First Aid Kit",
+     "nameAm": "የመጀመሪያ እርዳታ እቃዎች",
+     "description": "Bandages, antiseptic wipes, gauze and medical tape.",
+     "price": 320,
+     "emoji": "🩹",
+     "imageUrl": "",
+     "available": true,
+     "popular": false,
+     "vegetarian": false
+    },
+    "m02": {
+     "name": "Baby Wipes 80 pcs",
+     "nameAm": "የህጻናት ማጽጃ",
+     "description": "Alcohol-free wipes.",
+     "price": 195,
+     "emoji": "👶",
+     "imageUrl": "",
+     "available": true,
+     "popular": false,
+     "vegetarian": false
+    }
+   }
+  },
+  "sample_cafe": {
+   "name": "Sample Cafe",
+   "nameAm": "ናሙና ካፌ",
+   "category": "cafe_bakery",
+   "address": "22 Mazoria, Addis Ababa",
+   "neighborhood": "22 Mazoria",
+   "emoji": "🥪",
+   "tags": [
+    "Iced coffee",
+    "Sandwiches"
+   ],
+   "lat": 9.0145,
+   "lng": 38.787,
+   "prepMinutes": 12,
+   "isOpen": true,
+   "published": true,
+   "ownerIds": [],
+   "menu": {
+    "m01": {
+     "name": "Iced Caramel Macchiato",
+     "nameAm": "አይስድ ካራሜል ማኪያቶ",
+     "description": "Chilled espresso, cold milk and caramel.",
+     "price": 135,
+     "emoji": "🧋",
+     "imageUrl": "",
+     "available": true,
+     "popular": true,
+     "vegetarian": true
+    },
+    "m02": {
+     "name": "Club Panini",
+     "nameAm": "ክለብ ፓኒኒ",
+     "description": "Grilled panini with chicken, avocado and herb mayo.",
+     "price": 295,
+     "emoji": "🥪",
+     "imageUrl": "",
+     "available": true,
+     "popular": true,
+     "vegetarian": false
+    }
+   }
+  }
+ }
+}

@@ -2,7 +2,6 @@ package com.example.ui.components
 
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloat
@@ -22,7 +21,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
@@ -31,7 +29,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -68,7 +65,6 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.example.model.DeliveryVehicleType
 import com.example.model.GeoCoordinate
 import com.example.model.Store
 import com.example.model.StoreCategory
@@ -76,11 +72,8 @@ import com.example.ui.theme.GoogleBlue
 import com.example.ui.theme.TerbEmerald
 import com.example.ui.theme.TerbYellow
 import kotlinx.coroutines.launch
-import kotlin.math.PI
-import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.roundToInt
-import kotlin.math.sin
 import kotlin.random.Random
 
 enum class AddisMapStyle(val label: String) {
@@ -88,15 +81,6 @@ enum class AddisMapStyle(val label: String) {
     TERRAIN("Terrain"),
     NIGHT("Night")
 }
-
-data class AddisRoamingCourier(
-    val id: String,
-    val name: String,
-    val vehicleType: DeliveryVehicleType,
-    val baseLat: Double,
-    val baseLng: Double,
-    val angleOffset: Float
-)
 
 private data class MapPalette(
     val land: Color,
@@ -408,18 +392,6 @@ private object AddisGeoData {
         listOf(GeoCoordinate(8.9945, 38.7365), GeoCoordinate(8.9875, 38.7290))
     )
 
-    // Traffic Corridor Segments: (start, end, severity: 0=free, 1=moderate, 2=heavy)
-    val trafficSegments: List<Triple<GeoCoordinate, GeoCoordinate, Int>> = listOf(
-        Triple(GeoCoordinate(9.0220, 38.8020), GeoCoordinate(9.0250, 38.8380), 0),
-        Triple(GeoCoordinate(8.9890, 38.7550), GeoCoordinate(8.9952, 38.7884), 0),
-        Triple(GeoCoordinate(8.9952, 38.7884), GeoCoordinate(8.9830, 38.7980), 0),
-        Triple(GeoCoordinate(9.0105, 38.7618), GeoCoordinate(9.0195, 38.7725), 1),
-        Triple(GeoCoordinate(9.0195, 38.7725), GeoCoordinate(9.0145, 38.7870), 1),
-        Triple(GeoCoordinate(9.0105, 38.7618), GeoCoordinate(8.9952, 38.7884), 1),
-        Triple(GeoCoordinate(9.0105, 38.7618), GeoCoordinate(9.0080, 38.7450), 2),
-        Triple(GeoCoordinate(9.0105, 38.7618), GeoCoordinate(9.0270, 38.7540), 2)
-    )
-
     // Iconic roundabouts & plazas
     val roundabouts: List<Triple<GeoCoordinate, Float, Boolean>> = listOf(
         Triple(GeoCoordinate(9.0105, 38.7618), 0.0022f, true),  // Meskel Square (grand oval)
@@ -487,14 +459,6 @@ private object AddisGeoData {
             }
         }
     }
-
-    val defaultRoamingCouriers = listOf(
-        AddisRoamingCourier("rc1", "Dawit", DeliveryVehicleType.MOTORBIKE, 9.0062, 38.7740, 0f),
-        AddisRoamingCourier("rc2", "Yared", DeliveryVehicleType.E_BIKE_SCOOTER, 9.0190, 38.7640, 1.3f),
-        AddisRoamingCourier("rc3", "Henok", DeliveryVehicleType.BICYCLE, 8.9990, 38.7810, 2.5f),
-        AddisRoamingCourier("rc4", "Binyam", DeliveryVehicleType.MOTORBIKE, 9.0275, 38.7575, 3.8f),
-        AddisRoamingCourier("rc5", "Solomon", DeliveryVehicleType.CAR_VAN, 9.0155, 38.7955, 4.7f)
-    )
 }
 
 class AddisProjection(
@@ -525,20 +489,16 @@ class AddisProjection(
 fun AddisCartographicMap(
     modifier: Modifier = Modifier,
     style: AddisMapStyle = AddisMapStyle.DAYLIGHT,
-    showTraffic: Boolean = true,
-    showRoamingCouriers: Boolean = true,
     stores: List<Store> = emptyList(),
     selectedStoreId: String? = null,
     onStoreClick: ((Store) -> Unit)? = null,
     onMapTap: (() -> Unit)? = null,
     routeOrigin: GeoCoordinate? = null,
     routeDest: GeoCoordinate? = null,
-    courierProgress: Float = 0.5f,
-    isDelivered: Boolean = false,
-    vehicleType: DeliveryVehicleType = DeliveryVehicleType.MOTORBIKE,
+    courierCoord: GeoCoordinate? = null,
+    homeCoord: GeoCoordinate? = null,
     focusCoord: GeoCoordinate? = null,
     focusZoom: Float? = null,
-    zoomDeltaTrigger: Pair<Int, Float> = 0 to 0f,
     recenterTrigger: Int = 0,
     scaleBarBottomPadding: Dp = 12.dp
 ) {
@@ -584,14 +544,6 @@ fun AddisCartographicMap(
         }
     }
 
-    // Zoom button delta
-    LaunchedEffect(zoomDeltaTrigger.first) {
-        if (zoomDeltaTrigger.first > 0) {
-            val target = (zoom.value * zoomDeltaTrigger.second).coerceIn(0.65f, 3.6f)
-            zoom.animateTo(target, tween(260, easing = FastOutSlowInEasing))
-        }
-    }
-
     // Recenter trigger
     LaunchedEffect(recenterTrigger) {
         if (recenterTrigger > 0) {
@@ -601,7 +553,7 @@ fun AddisCartographicMap(
         }
     }
 
-    // Subtle radar pulse & courier roaming
+    // Subtle radar pulse
     val infiniteTransition = rememberInfiniteTransition(label = "addis_map_anim")
     val pulse by infiniteTransition.animateFloat(
         initialValue = 0f,
@@ -612,16 +564,6 @@ fun AddisCartographicMap(
         ),
         label = "pulse"
     )
-    val roamPhase by infiniteTransition.animateFloat(
-        initialValue = 0f,
-        targetValue = (2.0 * PI).toFloat(),
-        animationSpec = infiniteRepeatable(
-            animation = tween(22000, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "roam"
-    )
-
     BoxWithConstraints(
         modifier = modifier
             .fillMaxSize()
@@ -760,21 +702,6 @@ fun AddisCartographicMap(
                 }
             }
 
-            // 7. Live Traffic Overlay Ribbons
-            if (showTraffic) {
-                val trafficW = (3.4f * z).coerceIn(2.2f, 6.5f)
-                AddisGeoData.trafficSegments.forEach { (start, end, severity) ->
-                    val s = projection.toScreen(start.lat, start.lng)
-                    val e = projection.toScreen(end.lat, end.lng)
-                    val color = when (severity) {
-                        0 -> Color(0xFF10B981).copy(alpha = 0.78f)
-                        1 -> Color(0xFFF59E0B).copy(alpha = 0.82f)
-                        else -> Color(0xFFEF4444).copy(alpha = 0.80f)
-                    }
-                    drawLine(color = color, start = s, end = e, strokeWidth = trafficW, cap = StrokeCap.Round)
-                }
-            }
-
             // 8. Soft Halo District Labels
             AddisGeoData.districtLabels.forEach { label ->
                 if (z >= label.minZoom) {
@@ -801,45 +728,15 @@ fun AddisCartographicMap(
                 }
             }
 
-            // 9. Roaming Live Fleet Couriers
-            if (showRoamingCouriers) {
-                AddisGeoData.defaultRoamingCouriers.forEach { courier ->
-                    val ang = roamPhase + courier.angleOffset
-                    val lat = courier.baseLat + sin(ang.toDouble()) * 0.0028
-                    val lng = courier.baseLng + cos(ang.toDouble()) * 0.0036
-                    val pos = projection.toScreen(lat, lng)
-                    val heading = Math.toDegrees(atan2(-cos(ang.toDouble()), sin(ang.toDouble()))).toFloat()
-
-                    // Soft amber glow
-                    drawCircle(TerbYellow.copy(alpha = 0.22f), radius = 14f, center = pos)
-                    drawCircle(Color(0xFF0F172A), radius = 9.5f, center = pos)
-                    drawCircle(TerbYellow, radius = 8f, center = pos, style = Stroke(width = 2f))
-                    rotate(degrees = heading, pivot = pos) {
-                        val arrow = Path().apply {
-                            moveTo(pos.x + 5.5f, pos.y)
-                            lineTo(pos.x - 3.5f, pos.y - 3.5f)
-                            lineTo(pos.x - 1.5f, pos.y)
-                            lineTo(pos.x - 3.5f, pos.y + 3.5f)
-                            close()
-                        }
-                        drawPath(arrow, color = Color.White)
-                    }
-                }
+            // 9. The customer's chosen address
+            if (homeCoord != null) {
+                val p = projection.toScreen(homeCoord.lat, homeCoord.lng)
+                drawCircle(TerbEmerald.copy(alpha = (1f - pulse) * 0.35f), radius = 12f + pulse * 30f, center = p)
+                drawCircle(Color.White, radius = 11f, center = p)
+                drawCircle(TerbEmerald, radius = 8f, center = p)
             }
 
-            // 10. Center Customer Location Beacon (when not showing a delivery route)
-            if (routeOrigin == null && routeDest == null) {
-                val myPos = projection.toScreen(AddisGeoData.CENTER_LAT, AddisGeoData.CENTER_LNG)
-                drawCircle(
-                    color = TerbEmerald.copy(alpha = (1f - pulse) * 0.35f),
-                    radius = 12f + pulse * 30f,
-                    center = myPos
-                )
-                drawCircle(Color.White, radius = 9f, center = myPos)
-                drawCircle(TerbEmerald, radius = 6f, center = myPos)
-            }
-
-            // 11. Active Delivery Route (Pickup -> Courier -> Dropoff)
+            // 10. Pickup, drop-off and the courier's last real position
             if (routeOrigin != null && routeDest != null) {
                 val startPx = projection.toScreen(routeOrigin.lat, routeOrigin.lng)
                 val destPx = projection.toScreen(routeDest.lat, routeDest.lng)
@@ -872,24 +769,6 @@ fun AddisCartographicMap(
                     )
                 )
 
-                // Completed segment (solid emerald glow)
-                val t = courierProgress.coerceIn(0f, 1f)
-                val steps = 32
-                val doneSteps = (steps * t).toInt().coerceAtLeast(1)
-                val donePath = Path()
-                for (i in 0..doneSteps) {
-                    val u = (i.toFloat() / steps).coerceAtMost(t)
-                    val inv = 1f - u
-                    val px = inv * inv * startPx.x + 2 * inv * u * ctrl.x + u * u * destPx.x
-                    val py = inv * inv * startPx.y + 2 * inv * u * ctrl.y + u * u * destPx.y
-                    if (i == 0) donePath.moveTo(px, py) else donePath.lineTo(px, py)
-                }
-                drawPath(
-                    path = donePath,
-                    color = palette.routeDone,
-                    style = Stroke(width = 7f, cap = StrokeCap.Round, join = StrokeJoin.Round)
-                )
-
                 // Pickup Origin Beacon
                 drawCircle(Color.White, radius = 11f, center = startPx)
                 drawCircle(TerbEmerald, radius = 8f, center = startPx)
@@ -897,36 +776,19 @@ fun AddisCartographicMap(
 
                 // Destination Dropoff Beacon + pulse
                 drawCircle(
-                    color = (if (isDelivered) TerbEmerald else TerbYellow).copy(alpha = (1f - pulse) * 0.48f),
+                    color = TerbYellow.copy(alpha = (1f - pulse) * 0.48f),
                     radius = 12f + pulse * 28f,
                     center = destPx
                 )
                 drawCircle(Color.White, radius = 12f, center = destPx)
                 drawCircle(Color(0xFF0F172A), radius = 9f, center = destPx)
-                drawCircle(if (isDelivered) TerbEmerald else TerbYellow, radius = 4f, center = destPx)
+                drawCircle(TerbYellow, radius = 4f, center = destPx)
 
-                // Active Courier Heading Marker
-                val invT = 1f - t
-                val cx = invT * invT * startPx.x + 2 * invT * t * ctrl.x + t * t * destPx.x
-                val cy = invT * invT * startPx.y + 2 * invT * t * ctrl.y + t * t * destPx.y
-                val cPos = Offset(cx, cy)
-                val tx = 2 * invT * (ctrl.x - startPx.x) + 2 * t * (destPx.x - ctrl.x)
-                val ty = 2 * invT * (ctrl.y - startPx.y) + 2 * t * (destPx.y - ctrl.y)
-                val headingDeg = Math.toDegrees(atan2(ty.toDouble(), tx.toDouble())).toFloat()
-
-                drawCircle(TerbYellow.copy(alpha = 0.28f), radius = 24f, center = cPos)
-                drawCircle(Color.White, radius = 16f, center = cPos)
-                drawCircle(Color(0xFF0F172A), radius = 13f, center = cPos)
-                drawCircle(TerbYellow, radius = 12f, center = cPos, style = Stroke(width = 2.5f))
-                rotate(degrees = headingDeg, pivot = cPos) {
-                    val arrow = Path().apply {
-                        moveTo(cPos.x + 7.5f, cPos.y)
-                        lineTo(cPos.x - 4.5f, cPos.y - 4.8f)
-                        lineTo(cPos.x - 2f, cPos.y)
-                        lineTo(cPos.x - 4.5f, cPos.y + 4.8f)
-                        close()
-                    }
-                    drawPath(arrow, color = TerbYellow)
+                if (courierCoord != null) {
+                    val c = projection.toScreen(courierCoord.lat, courierCoord.lng)
+                    drawCircle(TerbYellow.copy(alpha = 0.28f), radius = 26f, center = c)
+                    drawCircle(Color(0xFF0F172A), radius = 15f, center = c)
+                    drawCircle(TerbYellow, radius = 10f, center = c)
                 }
             }
         }
@@ -1030,7 +892,7 @@ private fun BrandedStorePin(
                 modifier = Modifier.padding(bottom = 3.dp)
             ) {
                 Text(
-                    text = "${store.neighborhood} • ${store.deliveryTimeMin}m",
+                    text = "${store.displayName(LocalLanguage.current)}",
                     color = Color.White,
                     fontSize = 10.sp,
                     fontWeight = FontWeight.Bold,
@@ -1069,7 +931,7 @@ private fun BrandedStorePin(
                 ) {
                     Box(contentAlignment = Alignment.Center) {
                         Text(
-                            text = store.bannerEmoji,
+                            text = store.emoji,
                             fontSize = if (isSelected) 19.sp else 16.sp
                         )
                     }

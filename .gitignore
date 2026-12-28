@@ -16,3 +16,10 @@
 local.properties
 .env
 debug.keystore
+
+node_modules
+firestore-debug.log
+firebase-debug.log
+*.jks
+*.keystore
+serviceAccount*.json

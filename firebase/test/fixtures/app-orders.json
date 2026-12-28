@@ -1,0 +1,104 @@
+{
+ "parcel": {
+  "originLng": 38.802,
+  "originAddress": "Megenagna",
+  "originLat": 9.022,
+  "type": "parcel",
+  "destLat": 8.9952,
+  "awaitingCourier": true,
+  "createdAt": "NOW",
+  "total": 100,
+  "ready": false,
+  "destAddress": "Bole",
+  "customerId": "cust",
+  "tip": 0,
+  "payment": "telebirr",
+  "storeName": "",
+  "lines": [],
+  "vehicleType": "bike_normal",
+  "updatedAt": "NOW",
+  "orderNo": "PKG-TEST01",
+  "storeId": "",
+  "menu": {},
+  "customerName": "Test Customer",
+  "destLng": 38.7884,
+  "storeOwnerIds": [],
+  "parcelType": "pkg_doc",
+  "deliveryFee": 100,
+  "subtotal": 0,
+  "status": "placed"
+ },
+ "contact": {
+  "instructions": "Blue gate",
+  "customerPhone": "+251911000001",
+  "receiverPhone": ""
+ },
+ "parcelContact": {
+  "instructions": "Blue gate",
+  "customerPhone": "+251911000001",
+  "receiverPhone": "+251911000002"
+ },
+ "store": {
+  "originLng": 38.7884,
+  "originAddress": "Bole Medhanialem Road, Addis Ababa",
+  "originLat": 8.9952,
+  "type": "store",
+  "destLat": 9.0105,
+  "awaitingCourier": false,
+  "createdAt": "NOW",
+  "total": 1350,
+  "ready": false,
+  "destAddress": "House 4, Meskel",
+  "customerId": "cust",
+  "tip": 20,
+  "payment": "cash",
+  "storeName": "Sample Kitchen",
+  "lines": [
+   {
+    "note": "No onion",
+    "id": "m01",
+    "qty": 2
+   },
+   {
+    "note": "",
+    "id": "m04",
+    "qty": 1
+   }
+  ],
+  "vehicleType": "motorbike",
+  "updatedAt": "NOW",
+  "orderNo": "TRB-TEST01",
+  "storeId": "sample_kitchen",
+  "menu": {
+   "m04": {
+    "emoji": "🥗",
+    "price": 320,
+    "imageUrl": "",
+    "name": "Fasting Beyaynetu",
+    "nameAm": "የፆም በያይነቱ",
+    "available": true,
+    "vegetarian": true,
+    "description": "Lentils, split peas, greens, shiro and beetroot on teff injera.",
+    "popular": false
+   },
+   "m01": {
+    "emoji": "🥩",
+    "price": 480,
+    "imageUrl": "",
+    "name": "Special Kitfo",
+    "nameAm": "ልዩ ክትፎ",
+    "available": true,
+    "vegetarian": false,
+    "description": "Minced lean beef with spiced butter and mitmita, served with kocho and ayib.",
+    "popular": true
+   }
+  },
+  "customerName": "Test Customer",
+  "destLng": 38.7618,
+  "storeOwnerIds": ["shop"],
+  "parcelType": "",
+  "deliveryFee": 50,
+  "subtotal": 1280,
+  "status": "placed"
+ }
+}

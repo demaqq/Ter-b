@@ -1,150 +1,206 @@
 package com.example.model
 
-enum class StoreCategory(val key: String, val iconName: String) {
-    ALL("all", "Grid"),
-    RESTAURANTS("food_restaurants", "Restaurant"),
-    GROCERIES("groceries", "ShoppingBag"),
-    PACKAGE("package_courier", "LocalShipping"),
-    PHARMACY("pharmacy", "LocalPharmacy"),
-    BAKERY("cafe_bakery", "BakeryDining")
+enum class StoreCategory(val key: String) {
+    ALL("all"),
+    RESTAURANTS("food_restaurants"),
+    GROCERIES("groceries"),
+    PACKAGE("package_courier"),
+    PHARMACY("pharmacy"),
+    BAKERY("cafe_bakery");
+
+    companion object {
+        fun fromKey(key: String?) = entries.firstOrNull { it.key == key } ?: RESTAURANTS
+    }
 }
 
+/** [speedKmh] is only used for the "about N min" estimate shown to customers. */
 enum class DeliveryVehicleType(
     val key: String,
     val labelAm: String,
     val labelEn: String,
     val emoji: String,
-    val baseFeeEtb: Double,
-    val speedFactor: Float, // multiplier for ETA
-    val capacityKg: Int,
-    val description: String
+    val speedKmh: Double,
+    val capacityKg: Int
 ) {
-    BICYCLE(
-        "bike_normal",
-        "መደበኛ ብስክሌት",
-        "Normal Bicycle",
-        "🚲",
-        30.0,
-        1.25f,
-        5,
-        "Eco-friendly, zero emissions, best for short trips (<3 km)"
-    ),
-    E_BIKE_SCOOTER(
-        "ebike_scooter",
-        "ኤሌክትሪክ ስኩተር / ኢ-ባይክ",
-        "E-Bike / Electric Scooter",
-        "⚡🛴",
-        40.0,
-        0.95f,
-        8,
-        "Fast & agile through Addis traffic jams, eco-smart"
-    ),
-    MOTORBIKE(
-        "motorbike",
-        "ተርብ ፈጣን ሞተር",
-        "Wasp Flash Motorbike",
-        "🛵",
-        50.0,
-        0.80f,
-        15,
-        "Ultra fast 10-15 min express delivery, city-wide"
-    ),
-    CAR_VAN(
-        "car_van",
-        "መኪና / ኤክስፕረስ ቫን",
-        "Express Car / Van",
-        "🚗",
-        120.0,
-        1.10f,
-        150,
-        "Large packages, multiple boxes, rain-proof & catering"
-    )
+    BICYCLE("bike_normal", "ብስክሌት", "Bicycle", "🚲", 12.0, 5),
+    E_BIKE_SCOOTER("ebike_scooter", "ኤሌክትሪክ ስኩተር", "E-bike / Scooter", "🛴", 18.0, 8),
+    MOTORBIKE("motorbike", "ሞተር", "Motorbike", "🛵", 25.0, 15),
+    CAR_VAN("car_van", "መኪና / ቫን", "Car / Van", "🚗", 20.0, 150);
+
+    companion object {
+        fun fromKey(key: String?) = entries.firstOrNull { it.key == key } ?: MOTORBIKE
+    }
 }
 
-data class DriverProfile(
-    val id: String = "drv_" + (1000..9999).random(),
-    val fullName: String = "Dawit Tadesse",
-    val phone: String = "+251 92 876 5432",
-    val cityZone: String = "Bole / Kazanchis",
-    val vehicleType: DeliveryVehicleType = DeliveryVehicleType.MOTORBIKE,
-    val vehiclePlate: String = "AA 2-B45920",
-    val rating: Double = 4.95,
-    val totalTrips: Int = 894,
-    val todayEarningsEtb: Double = 1450.0,
-    val totalEarningsEtb: Double = 28600.0,
-    val isOnline: Boolean = true,
-    val acceptanceRate: Int = 98,
-    val avatarEmoji: String = "🛵"
+enum class PackageType(val key: String, val emoji: String) {
+    DOCUMENT("pkg_doc", "📄"),
+    BOX("pkg_box", "📦"),
+    FOOD("pkg_food", "🍱"),
+    FRAGILE("pkg_fragile", "💎");
+
+    companion object {
+        fun fromKey(key: String?) = entries.firstOrNull { it.key == key }
+    }
+}
+
+/** All payments happen at the door, to the courier. Nothing is charged inside the app. */
+enum class PaymentMethod(val key: String, val emoji: String) {
+    CASH("cash", "💵"),
+    TELEBIRR("telebirr", "📱"),
+    CBE_BIRR("cbe_birr", "🏦");
+
+    companion object {
+        fun fromKey(key: String?) = entries.firstOrNull { it.key == key } ?: CASH
+    }
+}
+
+enum class OrderStatus(val key: String, val step: Int) {
+    PLACED("placed", 0),
+    PREPARING("preparing", 1),
+    PICKED_UP("picked", 2),
+    ON_THE_WAY("on_the_way", 3),
+    ARRIVED("arrived", 4),
+    CANCELLED("cancelled", -1);
+
+    val isFinished get() = this == ARRIVED || this == CANCELLED
+
+    companion object {
+        fun fromKey(key: String?) = entries.firstOrNull { it.key == key } ?: PLACED
+    }
+}
+
+/** Prices are whole birr. They live in Firestore (config/app) so they can change without an app update. */
+data class AppConfig(
+    val acceptingOrders: Boolean = true,
+    val vehicleFees: Map<String, Int> = mapOf(
+        "bike_normal" to 30, "ebike_scooter" to 40, "motorbike" to 50, "car_van" to 120
+    ),
+    val parcelPrices: Map<String, Int> = mapOf(
+        "pkg_doc" to 70, "pkg_box" to 120, "pkg_food" to 90, "pkg_fragile" to 150
+    ),
+    val supportPhone: String = "",
+    val privacyUrl: String = ""
+) {
+    fun fee(vehicle: DeliveryVehicleType) = vehicleFees[vehicle.key] ?: 0
+    fun parcelFee(vehicle: DeliveryVehicleType, type: PackageType) = fee(vehicle) + (parcelPrices[type.key] ?: 0)
+}
+
+data class MenuItem(
+    val id: String,
+    val name: String,
+    val amharicName: String = "",
+    val description: String = "",
+    val price: Int,
+    val emoji: String = "🍽️",
+    val imageUrl: String = "",
+    val available: Boolean = true,
+    val popular: Boolean = false,
+    val vegetarian: Boolean = false
 )
 
 data class Store(
     val id: String,
     val name: String,
-    val amharicName: String,
+    val amharicName: String = "",
     val category: StoreCategory,
-    val rating: Double,
-    val reviewsCount: Int,
-    val deliveryTimeMin: Int,
-    val deliveryFeeEtb: Double,
     val address: String,
-    val bannerEmoji: String,
-    val accentColorHex: Long = 0xFFFFB800,
+    val neighborhood: String,
+    val emoji: String,
     val tags: List<String> = emptyList(),
-    val menuItems: List<MenuItem> = emptyList(),
-    val coordinate: GeoCoordinate = GeoCoordinate(9.005401, 38.763611),
-    val neighborhood: String = "Addis Ababa"
+    val coordinate: GeoCoordinate,
+    val prepMinutes: Int = 20,
+    val isOpen: Boolean = true,
+    val published: Boolean = true,
+    val ownerIds: List<String> = emptyList(),
+    val menuItems: List<MenuItem> = emptyList()
 )
 
-data class MenuItem(
+data class CartLine(val item: MenuItem, val quantity: Int, val note: String = "")
+
+data class Cart(val storeId: String = "", val lines: List<CartLine> = emptyList()) {
+    val subtotal get() = lines.sumOf { it.item.price * it.quantity }
+    val count get() = lines.sumOf { it.quantity }
+    val isEmpty get() = lines.isEmpty()
+
+    companion object {
+        /** Same limits as firebase/firestore.rules. */
+        const val MAX_LINES = 12
+        const val MAX_QTY = 50
+    }
+}
+
+data class OrderLine(val name: String, val amharicName: String, val price: Int, val quantity: Int, val note: String, val itemId: String)
+
+data class Order(
     val id: String,
-    val storeId: String,
+    val orderNo: String,
+    val isParcel: Boolean,
+    val customerId: String,
+    val customerName: String,
+    val storeId: String = "",
+    val storeName: String = "",
+    val storeOwnerIds: List<String> = emptyList(),
+    val lines: List<OrderLine> = emptyList(),
+    val parcelType: PackageType? = null,
+    val subtotal: Int,
+    val deliveryFee: Int,
+    val tip: Int,
+    val total: Int,
+    val vehicle: DeliveryVehicleType,
+    val payment: PaymentMethod,
+    val status: OrderStatus = OrderStatus.PLACED,
+    val ready: Boolean = false,
+    val awaitingCourier: Boolean = false,
+    val courierId: String = "",
+    val courierName: String = "",
+    val courierPhone: String = "",
+    val courierPlate: String = "",
+    val courierLocation: GeoCoordinate? = null,
+    val courierLocationAt: Long? = null,
+    val origin: GeoCoordinate,
+    val originAddress: String,
+    val destination: GeoCoordinate,
+    val destinationAddress: String,
+    val createdAt: Long,
+    val deliveredAt: Long? = null,
+    val cancelReason: String = "",
+    val rating: Int? = null
+) {
+    val hasCourier get() = courierId.isNotEmpty()
+    val customerCanCancel get() = status == OrderStatus.PLACED && !hasCourier
+    val storeCanCancel get() = (status == OrderStatus.PLACED || status == OrderStatus.PREPARING) && !hasCourier
+    val courierCanRelease get() = hasCourier && (status == OrderStatus.PLACED || status == OrderStatus.PREPARING)
+    /** What the courier keeps from this order. */
+    val courierEarning get() = deliveryFee + tip
+
+    /** The next step the assigned courier can take, or null when the order is closed. */
+    val courierNext: OrderStatus?
+        get() = when (status) {
+            OrderStatus.PLACED -> if (isParcel) OrderStatus.PICKED_UP else null
+            OrderStatus.PREPARING -> OrderStatus.PICKED_UP
+            OrderStatus.PICKED_UP -> OrderStatus.ON_THE_WAY
+            OrderStatus.ON_THE_WAY -> OrderStatus.ARRIVED
+            else -> null
+        }
+}
+
+/** Only the customer, the shop and the assigned courier can read this. */
+data class OrderContact(val customerPhone: String, val receiverPhone: String = "", val instructions: String = "")
+
+data class AuthUser(val uid: String, val email: String)
+
+data class UserProfile(val name: String, val phone: String)
+
+data class DriverProfile(
     val name: String,
-    val amharicName: String,
-    val description: String,
-    val priceEtb: Double,
-    val imageEmoji: String,
-    val category: String,
-    val isPopular: Boolean = false,
-    val isVegetarian: Boolean = false
+    val phone: String,
+    val plate: String,
+    val vehicle: DeliveryVehicleType,
+    val zone: String,
+    val approved: Boolean = false,
+    val online: Boolean = false
 )
 
-data class CartItem(
-    val menuItem: MenuItem,
-    val storeName: String,
-    var quantity: Int = 1,
-    val specialNotes: String = ""
-)
+enum class ChatChannel(val key: String, val emoji: String) { COURIER("courier", "🛵"), STORE("store", "🍳") }
 
-enum class OrderStatus(val stepIndex: Int, val statusKey: String) {
-    PLACED(0, "status_placed"),
-    PREPARING(1, "status_preparing"),
-    PICKED_UP(2, "status_picked"),
-    ON_THE_WAY(3, "status_on_the_way"),
-    ARRIVED(4, "status_arrived")
-}
-
-enum class DeliveryPaymentMethod(val methodKey: String, val brandColor: Long) {
-    TELEBIRR("telebirr", 0xFF0072BC),
-    CBE_BIRR("cbe_birr", 0xFF7B1FA2),
-    CHAPA("chapa", 0xFF00A859),
-    WALLET("wallet_pay", 0xFFFFB800),
-    CASH("cash_on_delivery", 0xFF10B981)
-}
-
-data class CourierDriver(
-    val id: String = "c_01",
-    val name: String = "Abebe Kebede",
-    val phone: String = "+251 91 234 5678",
-    val motorbikePlate: String = "AA 2-B45920",
-    val vehicleType: DeliveryVehicleType = DeliveryVehicleType.MOTORBIKE,
-    val rating: Double = 4.9,
-    val tripsCount: Int = 1420,
-    val avatarEmoji: String = "🛵"
-)
-
-enum class PackageType(val key: String, val basePrice: Double) {
-    DOCUMENT("pkg_doc", 70.0),
-    BOX("pkg_box", 120.0),
-    FOOD("pkg_food", 90.0),
-    FRAGILE("pkg_fragile", 150.0)
-}
+data class ChatMessage(val id: String, val senderId: String, val text: String, val at: Long)
