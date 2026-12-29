@@ -152,13 +152,14 @@ fun LiveTrackingScreen(viewModel: TerbViewModel) {
     }
     if (cancelling && order != null) ConfirmDialog(
         tr("cancel_order"), tr("cancel_text"), tr("cancel_order"),
-        onConfirm = { cancelling = false; viewModel.cancelOrder(order.id, "Customer cancelled") }, onDismiss = { cancelling = false }
+        onConfirm = { cancelling = false; viewModel.cancelOrder(order.id, "reason_customer") }, onDismiss = { cancelling = false }
     )
 }
 
 @Composable
 private fun statusDetail(o: Order, now: Long): String = when {
-    o.status == OrderStatus.CANCELLED -> o.cancelReason
+    // A text key from this app, shown in the reader's language; older orders saved plain text, shown as it is.
+    o.status == OrderStatus.CANCELLED -> tr(o.cancelReason)
     o.status == OrderStatus.ARRIVED -> shortDate(o.deliveredAt ?: o.createdAt)
     o.status == OrderStatus.PLACED && o.isParcel -> tr(if (o.hasCourier) "courier_coming" else "finding_courier")
     o.status == OrderStatus.PLACED -> tr(if (now - o.createdAt > SLOW_SHOP_MS) "shop_slow" else "waiting_shop")

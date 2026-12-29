@@ -239,6 +239,7 @@ object TerbStrings {
         t("reason_stock", "Something is sold out", "የተወሰነ እቃ አልቋል", "", "", ""),
         t("reason_busy", "Too busy right now", "አሁን በጣም ስራ በዝቷል", "", "", ""),
         t("reason_closing", "We are closing", "እየዘጋን ነው", "", "", ""),
+        t("reason_customer", "Cancelled by the customer", "በደንበኛው ተሰርዟል", "", "", ""),
         t("mark_ready", "Ready for pickup", "ዝግጁ ነው", "", "", ""),
         t("add_item", "Add item", "እቃ ጨምር", "", "", ""),
         t("item_name_en", "Name (English)", "ስም (እንግሊዝኛ)", "", "", ""),

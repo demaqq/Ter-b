@@ -149,8 +149,8 @@ private fun IncomingOrder(o: Order, viewModel: TerbViewModel, busy: Boolean) {
     if (rejecting) {
         val reasons = listOf("reason_stock", "reason_busy", "reason_closing")
         var reason by remember { mutableStateOf(reasons.first()) }
-        val text = tr(reason)
-        ConfirmDialog(tr("reject"), tr("reject_text"), tr("reject"), onConfirm = { rejecting = false; viewModel.cancelOrder(o.id, text) }, onDismiss = { rejecting = false }) {
+        // The key is saved, so the customer reads the reason in their own language.
+        ConfirmDialog(tr("reject"), tr("reject_text"), tr("reject"), onConfirm = { rejecting = false; viewModel.cancelOrder(o.id, reason) }, onDismiss = { rejecting = false }) {
             reasons.forEach { r -> TerbChip(tr(r), r == reason, { reason = r }, Modifier.fillMaxWidth().padding(top = 8.dp)) }
         }
     }
