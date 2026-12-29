@@ -199,7 +199,7 @@ object TerbStrings {
         t("driver_signup_text", "We check every courier before the first delivery.", "ከመጀመሪያው ማድረስ በፊት እያንዳንዱን አድራሽ እናረጋግጣለን።", "", "", ""),
         t("plate", "Plate number or bike ID", "የሰሌዳ ወይም የብስክሌት ቁጥር", "", "", ""),
         t("zone", "Area where you work", "የሚሰሩበት አካባቢ", "", "", ""),
-        t("driver_recheck", "Changing your name, phone, plate or vehicle means we check you again. Changing only your area does not.", "ስም፣ ስልክ፣ ሰሌዳ ወይም ተሽከርካሪ ከቀየሩ እንደገና እናረጋግጣለን። የሚሰሩበትን አካባቢ ብቻ መቀየር ግን አያስፈልገውም።", "", "", ""),
+        t("driver_recheck", "Changing your name, phone, plate or vehicle means we check you again. Changing only your area does not.", "ስም፣ ስልክ፣ ሰሌዳ ወይም ተሽከርካሪ ከቀየሩ እንደገና እናረጋግጣለን። የሚሰሩበትን አካባቢ ብቻ ከቀየሩ ግን ማረጋገጫ አያስፈልግም።", "", "", ""),
         t("send_application", "Send application", "ማመልከቻ ላክ", "", "", ""),
         t("driver_sent", "Application sent", "ማመልከቻዎ ተልኳል", "", "", ""),
         t("driver_pending", "Waiting for approval", "ማጽደቅ በመጠበቅ ላይ", "", "", ""),
