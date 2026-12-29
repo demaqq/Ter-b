@@ -213,7 +213,7 @@ private fun DriverForm(current: DriverProfile?, viewModel: TerbViewModel, onDone
     var zone by rememberSaveable { mutableStateOf(current?.zone.orEmpty()) }
     var vehicle by rememberSaveable { mutableStateOf(current?.vehicle ?: DeliveryVehicleType.MOTORBIKE) }
     LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        item { BoldText(tr("driver_signup")); MutedText(tr("driver_signup_text")) }
+        item { BoldText(tr("driver_signup")); MutedText(tr(if (current?.approved == true) "driver_recheck" else "driver_signup_text")) }
         item { TerbField(name, { name = it }, tr("full_name"), Modifier.testTag("driver_name")) }
         item { TerbField(phone, { phone = it }, tr("phone"), Modifier.testTag("driver_phone"), keyboard = KeyboardType.Phone) }
         item { TerbField(plate, { plate = it }, tr("plate"), Modifier.testTag("driver_plate")) }

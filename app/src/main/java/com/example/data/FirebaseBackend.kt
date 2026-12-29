@@ -105,14 +105,30 @@ class FirebaseBackend(
         }
     }
 
+    /**
+     * A new application, or a change of name, phone, plate or vehicle, waits for approval again.
+     * An approved courier who only changes their zone keeps their approval, as firestore.rules allow.
+     */
     override suspend fun saveDriver(uid: String, driver: DriverProfile) = call {
-        db.document("drivers/$uid").set(
-            mapOf(
-                "name" to driver.name, "phone" to driver.phone, "plate" to driver.plate,
-                "vehicleType" to driver.vehicle.key, "zone" to driver.zone,
-                "approved" to false, "online" to false, "updatedAt" to FieldValue.serverTimestamp()
-            )
-        ).await()
+        val ref = db.document("drivers/$uid")
+        db.runTransaction { tx ->
+            val old = tx.get(ref)
+            val onlyZone = old.getBoolean("approved") == true &&
+                old.getString("name") == driver.name && old.getString("phone") == driver.phone &&
+                old.getString("plate") == driver.plate && old.getString("vehicleType") == driver.vehicle.key
+            if (onlyZone) {
+                tx.update(ref, mapOf("zone" to driver.zone, "updatedAt" to FieldValue.serverTimestamp()))
+            } else {
+                tx.set(
+                    ref, mapOf(
+                        "name" to driver.name, "phone" to driver.phone, "plate" to driver.plate,
+                        "vehicleType" to driver.vehicle.key, "zone" to driver.zone,
+                        "approved" to false, "online" to false, "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                )
+            }
+            null
+        }.await()
         Unit
     }
 
