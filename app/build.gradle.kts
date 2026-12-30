@@ -19,8 +19,8 @@ android {
     applicationId = "com.aistudio.terbdelivery.kxtrbz"
     minSdk = 24
     targetSdk = 36
-    versionCode = 2
-    versionName = "1.1.0"
+    versionCode = 3
+    versionName = "1.2.0"
 
     buildConfigField("String", "FIREBASE_EMULATOR", "\"${providers.gradleProperty("firebaseEmulator").getOrElse("")}\"")
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"

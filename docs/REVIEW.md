@@ -41,6 +41,14 @@ The first round of testing used demo mode. Running the live Firebase code with t
 
 `FirebaseBackendTest` now replays the whole service against the Firebase emulators.
 
+## Map and door pin (1.2.0)
+
+- Customers can place a pin when they add an address. It wins over GPS and the chosen area. The area name is dropped when the pin is more than 1.5 km from it.
+- Shop pins stand on the shop's exact position, and area names keep clear of pins and buttons.
+- Without a Google Maps key the map is a simple drawing of central Addis, so the pin is approximate and the screen says so.
+- Found in testing and fixed: on Android 15 and later the confirm button was off the screen; a late GPS answer could replace a placed pin; the clock was unreadable in the app's dark mode.
+- Not tested: a successful GPS fix and Google Maps. The test phones have neither.
+
 ## Decisions worth knowing
 
 - **Payment is at the door:** cash, Telebirr or CBE Birr to the courier. Nothing is charged in the app.
