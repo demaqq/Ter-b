@@ -1,5 +1,8 @@
 package com.example
 
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
 import com.example.model.AppConfig
 import com.example.model.Cart
 import com.example.model.DeliveryVehicleType
@@ -8,6 +11,7 @@ import com.example.model.Language
 import com.example.model.OrderStatus
 import com.example.model.PackageType
 import com.example.model.TerbStrings
+import com.example.ui.components.placeLabel
 import com.example.util.Codes
 import com.example.util.EthiopianPhone
 import com.example.util.Geo
@@ -55,6 +59,17 @@ class CoreTest {
         }
         OrderStatus.entries.forEach { assertTrue("status_${it.key}" in TerbStrings.keys) }
         assertEquals("About 20 min", TerbStrings.get("about_min", Language.ENGLISH, 20))
+    }
+
+    @Test fun mapNamesStayClearOfPinsAndOnScreen() {
+        val canvas = Size(720f, 1200f); val name = Size(120f, 30f); val at = Offset(300f, 300f)
+        val pin = Rect(262f, 222f, 338f, 308f)
+        val below = placeLabel(at, name, canvas, listOf(pin), 10f, 78f)!!
+        assertTrue(below.top >= pin.bottom)
+        val above = placeLabel(at, name, canvas, listOf(pin, below), 10f, 78f)!!
+        assertTrue(above.bottom <= pin.top)
+        assertTrue(placeLabel(Offset(710f, 300f), name, canvas, emptyList(), 10f, 78f)!!.right <= canvas.width)
+        assertNull(placeLabel(at, name, canvas, listOf(Rect(0f, 0f, 720f, 1200f)), 10f, 78f))
     }
 
     @Test fun emptyCart() = assertTrue(Cart().isEmpty && Cart().subtotal == 0)

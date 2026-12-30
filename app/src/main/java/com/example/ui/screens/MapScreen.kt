@@ -86,7 +86,7 @@ fun MapScreen(viewModel: TerbViewModel) {
         } else AddisCartographicMap(
             Modifier.fillMaxSize().testTag("addis_map"), style = if (dark) AddisMapStyle.NIGHT else AddisMapStyle.DAYLIGHT, stores = stores,
             selectedStoreId = selected?.id, onStoreClick = { viewModel.selectStoreOnMap(it.id) }, onMapTap = { viewModel.selectStoreOnMap(null) },
-            homeCoord = home, focusCoord = selected?.coordinate, focusZoom = selected?.let { 1.38f }, recenterTrigger = recenter
+            homeCoord = home, focusCoord = selected?.coordinate, focusZoom = selected?.let { 1.38f }, recenterTrigger = recenter, controlsOnTop = true
         )
 
         LazyRow(Modifier.align(Alignment.TopStart), contentPadding = PaddingValues(14.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {

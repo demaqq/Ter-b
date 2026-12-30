@@ -23,10 +23,10 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Surface
@@ -36,13 +36,14 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
-import androidx.compose.ui.draw.scale
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -50,11 +51,14 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.drawscope.withTransform
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.TextStyle
@@ -63,7 +67,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.model.GeoCoordinate
@@ -486,6 +490,22 @@ class AddisProjection(
     fun degToPx(deg: Float): Float = deg * pxPerLatDeg
 }
 
+private val PIN_NAME_MAX = 160.dp
+private const val PIN_SELECTED_SCALE = 1.16f
+
+/** Below the point, else above, right or left of it. Null when every spot is taken: better no name than an unreadable one. */
+internal fun placeLabel(at: Offset, label: Size, canvas: Size, taken: List<Rect>, gap: Float, pinHeight: Float): Rect? {
+    val x = (at.x - label.width / 2f).coerceIn(4f, maxOf(4f, canvas.width - label.width - 4f))
+    return listOf(
+        Offset(x, at.y + gap),
+        Offset(x, at.y - pinHeight - gap - label.height),
+        Offset(at.x + pinHeight / 2f + gap, at.y - label.height / 2f),
+        Offset(at.x - pinHeight / 2f - gap - label.width, at.y - label.height / 2f)
+    ).map { Rect(it, label) }.firstOrNull { r ->
+        r.left >= 0f && r.top >= 0f && r.right <= canvas.width && r.bottom <= canvas.height && taken.none { it.overlaps(r) }
+    }
+}
+
 @Composable
 fun AddisCartographicMap(
     modifier: Modifier = Modifier,
@@ -501,22 +521,27 @@ fun AddisCartographicMap(
     focusCoord: GeoCoordinate? = null,
     focusZoom: Float? = null,
     recenterTrigger: Int = 0,
-    scaleBarBottomPadding: Dp = 12.dp
+    scaleBarBottomPadding: Dp = 12.dp,
+    controlsOnTop: Boolean = false, // the Map tab's filter row, centre button and shop card
+    startAt: GeoCoordinate? = null,
+    startZoom: Float? = null,
+    onCenterChange: ((GeoCoordinate) -> Unit)? = null
 ) {
     val palette = remember(style) { paletteFor(style) }
     val textMeasurer = rememberTextMeasurer()
+    val language = LocalLanguage.current
     val coroutineScope = rememberCoroutineScope()
     val density = LocalDensity.current
 
     val defaultCenterLat = remember(routeOrigin, routeDest) {
-        if (routeOrigin != null && routeDest != null) {
+        if (startAt != null) startAt.lat else if (routeOrigin != null && routeDest != null) {
             (routeOrigin.lat + routeDest.lat) / 2.0
         } else {
             AddisGeoData.CENTER_LAT
         }
     }
     val defaultCenterLng = remember(routeOrigin, routeDest) {
-        if (routeOrigin != null && routeDest != null) {
+        if (startAt != null) startAt.lng else if (routeOrigin != null && routeDest != null) {
             (routeOrigin.lng + routeDest.lng) / 2.0
         } else {
             AddisGeoData.CENTER_LNG
@@ -524,6 +549,7 @@ fun AddisCartographicMap(
     }
     val defaultZoom = remember(routeOrigin, routeDest, stores.isNotEmpty()) {
         when {
+            startZoom != null -> startZoom
             routeOrigin != null && routeDest != null -> 1.15f
             stores.isNotEmpty() -> 0.96f
             else -> 1.05f
@@ -533,6 +559,10 @@ fun AddisCartographicMap(
     val centerLat = remember { Animatable(defaultCenterLat.toFloat()) }
     val centerLng = remember { Animatable(defaultCenterLng.toFloat()) }
     val zoom = remember { Animatable(defaultZoom) }
+    // Placing a pin must work all over Addis, and around a start outside it, not only where roads are drawn.
+    val latRange = remember { if (startAt == null) 8.972f..9.055f else minOf(8.80f, startAt.lat.toFloat() - 0.05f)..maxOf(9.12f, startAt.lat.toFloat() + 0.05f) }
+    val lngRange = remember { if (startAt == null) 38.715f..38.842f else minOf(38.60f, startAt.lng.toFloat() - 0.05f)..maxOf(38.95f, startAt.lng.toFloat() + 0.05f) }
+    val reportCenter by rememberUpdatedState(onCenterChange)
 
     // Smooth camera focus when store/target changes
     LaunchedEffect(focusCoord?.lat, focusCoord?.lng, focusZoom) {
@@ -573,9 +603,18 @@ fun AddisCartographicMap(
             .pointerInput(Unit) {
                 detectTapGestures(
                     onTap = { onMapTap?.invoke() },
-                    onDoubleTap = {
+                    onDoubleTap = { tap ->
                         coroutineScope.launch {
-                            val next = if (zoom.value < 2.2f) (zoom.value * 1.45f).coerceAtMost(3.6f) else defaultZoom
+                            val next = if (zoom.value < (if (startZoom != null) 3.5f else 2.2f)) (zoom.value * 1.45f).coerceAtMost(3.6f) else defaultZoom
+                            // Zoom in where the finger is; when placing a pin the middle has to stay put.
+                            if (startAt == null && next > zoom.value) {
+                                val side = minOf(size.width, size.height).coerceAtLeast(1) / 0.072f
+                                val shift = 1f / (side * zoom.value) - 1f / (side * next)
+                                val lat = (centerLat.value + (size.height / 2f - tap.y) * shift).coerceIn(latRange)
+                                val lng = (centerLng.value + (tap.x - size.width / 2f) * shift / AddisGeoData.COS_LAT).coerceIn(lngRange)
+                                launch { centerLat.animateTo(lat, tween(280, easing = FastOutSlowInEasing)) }
+                                launch { centerLng.animateTo(lng, tween(280, easing = FastOutSlowInEasing)) }
+                            }
                             zoom.animateTo(next, tween(280, easing = FastOutSlowInEasing))
                         }
                     }
@@ -592,8 +631,9 @@ fun AddisCartographicMap(
                     val dLng = -(pan.x / (pxPerLatDeg * AddisGeoData.COS_LAT))
                     coroutineScope.launch {
                         zoom.snapTo(nextZoom)
-                        centerLat.snapTo((centerLat.value + dLat).coerceIn(8.972f, 9.055f))
-                        centerLng.snapTo((centerLng.value + dLng).coerceIn(38.715f, 38.842f))
+                        centerLat.snapTo((centerLat.value + dLat).coerceIn(latRange))
+                        centerLng.snapTo((centerLng.value + dLng).coerceIn(lngRange))
+                        reportCenter?.invoke(GeoCoordinate(centerLat.value.toDouble(), centerLng.value.toDouble()))
                     }
                 }
             }
@@ -636,8 +676,8 @@ fun AddisCartographicMap(
             drawCurvedPolyline(AddisGeoData.littleAkakiRiver, projection, palette.waterBank, riverWidth * 0.85f + 3f)
             drawCurvedPolyline(AddisGeoData.littleAkakiRiver, projection, palette.water, riverWidth * 0.85f)
 
-            // 4. Organic District Building Footprints
-            AddisGeoData.buildingFootprints.forEach { b ->
+            // 4. Building shapes are decoration, so they are left out where someone aims a pin
+            if (startAt == null) AddisGeoData.buildingFootprints.forEach { b ->
                 val center = projection.toScreen(b.lat, b.lng)
                 if (center.x > -80f && center.x < size.width + 80f && center.y > -80f && center.y < size.height + 80f) {
                     val bw = projection.degToPx(b.widthDeg)
@@ -704,28 +744,43 @@ fun AddisCartographicMap(
                 }
             }
 
-            // 8. Soft Halo District Labels
-            AddisGeoData.districtLabels.forEach { label ->
-                if (z >= label.minZoom) {
-                    val p = projection.toScreen(label.lat, label.lng)
-                    if (p.x > 20f && p.x < size.width - 20f && p.y > 20f && p.y < size.height - 20f) {
-                        val styleText = TextStyle(
-                            color = if (label.isPrimary) palette.labelText else palette.streetText,
-                            fontSize = if (label.isPrimary) (10.5f * z.coerceIn(0.9f, 1.25f)).sp else 9.5.sp,
-                            fontWeight = if (label.isPrimary) FontWeight.Bold else FontWeight.SemiBold,
-                            letterSpacing = if (label.isPrimary) 0.1.sp else 0.sp
-                        )
-                        val measured = textMeasurer.measure(label.name, styleText)
-                        val padH = if (label.isPrimary) 7f else 5f
-                        val padV = 3f
-                        val topLeft = Offset(p.x - measured.size.width / 2f, p.y + 10f)
-                        drawRoundRect(
-                            color = palette.labelBg,
-                            topLeft = Offset(topLeft.x - padH, topLeft.y - padV),
-                            size = Size(measured.size.width + padH * 2f, measured.size.height + padV * 2f),
-                            cornerRadius = CornerRadius(10f, 10f)
-                        )
-                        drawText(measured, topLeft = topLeft)
+            // 8. District labels, kept clear of pins, markers and each other
+            val dp = density.density
+            val taken = stores.mapTo(mutableListOf()) { store ->
+                val p = projection.toScreen(store.coordinate.lat, store.coordinate.lng)
+                if (store.id == selectedStoreId) {
+                    val name = textMeasurer.measure(store.displayName(language), TextStyle(fontSize = 10.sp, fontWeight = FontWeight.Bold), maxLines = 1).size
+                    val half = (name.width + 14 * dp).coerceIn(48 * dp, PIN_NAME_MAX.toPx()) * PIN_SELECTED_SCALE / 2f + 4 * dp
+                    Rect(p.x - half, p.y - (name.height * 1.3f + 57 * dp) * PIN_SELECTED_SCALE - 4 * dp, p.x + half, p.y + 6 * dp)
+                }
+                else Rect(p.x - 19 * dp, p.y - 39 * dp, p.x + 19 * dp, p.y + 4 * dp)
+            }
+            listOfNotNull(homeCoord, routeOrigin, routeDest, courierCoord).forEach { c ->
+                taken += Rect(projection.toScreen(c.lat, c.lng), 16f)
+            }
+            taken += Rect(0f, size.height - scaleBarBottomPadding.toPx() - 34 * dp, 118 * dp, size.height) // scale bar
+            if (controlsOnTop) {
+                taken += Rect(0f, 0f, size.width, 74 * dp)
+                taken += Rect(size.width - 66 * dp, size.height / 2f - 30 * dp, size.width, size.height / 2f + 30 * dp)
+                if (selectedStoreId != null) taken += Rect(0f, size.height - 124 * dp, size.width, size.height)
+            }
+            AddisGeoData.districtLabels.sortedByDescending { it.isPrimary }.forEach { label ->
+                val p = projection.toScreen(label.lat, label.lng)
+                if (z >= label.minZoom && p.x > 20f && p.x < size.width - 20f && p.y > 20f && p.y < size.height - 20f) {
+                    val styleText = TextStyle(
+                        color = if (label.isPrimary) palette.labelText else palette.streetText,
+                        fontSize = if (label.isPrimary) (10.5f * z.coerceIn(0.9f, 1.25f)).sp else 9.5.sp,
+                        fontWeight = if (label.isPrimary) FontWeight.Bold else FontWeight.SemiBold,
+                        letterSpacing = if (label.isPrimary) 0.1.sp else 0.sp
+                    )
+                    val measured = textMeasurer.measure(label.name, styleText)
+                    val padH = if (label.isPrimary) 7f else 5f
+                    val padV = 3f
+                    val box = placeLabel(p, Size(measured.size.width + padH * 2f, measured.size.height + padV * 2f), size, taken, 7 * dp, if (taken.any { it.contains(p) && it.height > 30 * dp }) 39 * dp else 9 * dp)
+                    if (box != null) {
+                        taken += box
+                        drawRoundRect(palette.labelBg, box.topLeft, box.size, CornerRadius(10f, 10f))
+                        drawText(measured, topLeft = Offset(box.left + padH, box.top + padV))
                     }
                 }
             }
@@ -801,22 +856,22 @@ fun AddisCartographicMap(
             if (pos.x >= -60f && pos.x <= widthPx + 60f && pos.y >= -60f && pos.y <= heightPx + 60f) {
                 val isSelected = store.id == selectedStoreId
                 val pinScale by animateFloatAsState(
-                    targetValue = if (isSelected) 1.16f else 1.0f,
+                    targetValue = if (isSelected) PIN_SELECTED_SCALE else 1.0f,
                     animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium),
                     label = "pin_scale_${store.id}"
                 )
-                val halfSizePx = with(density) { 24.dp.toPx() }
-                val pinOffsetY = with(density) { if (isSelected) 40.dp.toPx() else 28.dp.toPx() }
+                // The dot at the foot of the pin marks the shop, so that is what sits on the point.
+                val footPx = with(density) { (if (isSelected) 4.dp else 7.dp).toPx() }
 
                 Box(
                     modifier = Modifier
-                        .offset {
-                            IntOffset(
-                                x = (pos.x - halfSizePx).roundToInt(),
-                                y = (pos.y - pinOffsetY).roundToInt()
-                            )
+                        .layout { measurable, _ ->
+                            val pin = measurable.measure(Constraints())
+                            layout(pin.width, pin.height) {
+                                pin.place((pos.x - pin.width / 2f).roundToInt(), (pos.y - pin.height + footPx).roundToInt())
+                            }
                         }
-                        .scale(pinScale)
+                        .graphicsLayer { scaleX = pinScale; scaleY = pinScale; transformOrigin = TransformOrigin(0.5f, 1f) }
                         .clickable { onStoreClick?.invoke(store) }
                         .testTag("cartographic_pin_${store.id}"),
                     contentAlignment = Alignment.BottomCenter
@@ -891,7 +946,7 @@ private fun BrandedStorePin(
                 color = Color(0xFF0F172A),
                 border = BorderStroke(1.dp, TerbYellow),
                 shadowElevation = 6.dp,
-                modifier = Modifier.padding(bottom = 3.dp)
+                modifier = Modifier.padding(bottom = 3.dp).widthIn(max = PIN_NAME_MAX)
             ) {
                 Text(
                     text = "${store.displayName(LocalLanguage.current)}",
