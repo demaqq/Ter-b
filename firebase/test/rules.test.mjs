@@ -124,6 +124,12 @@ test('orders need contact details and a delivery code, and cannot be placed for 
   await assertFails(place('cust', 'c', storeOrder('other')));
 });
 
+test('order text fields must be text, not lists or maps', async () => {
+  const bad = [{ customerName: ['Test'] }, { orderNo: { no: 1 } }, { originAddress: ['Bole'] }, { destAddress: ['Meskel'] }];
+  for (const [i, over] of bad.entries()) await assertFails(place('cust', 'typed' + i, storeOrder('cust', over)));
+  await assertSucceeds(place('cust', 'typedok', storeOrder('cust')));
+});
+
 test('an existing order cannot be overwritten', async () => {
   await place('cust', 'o', storeOrder());
   await assertFails(place('other', 'o', storeOrder('other')));
