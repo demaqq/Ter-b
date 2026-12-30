@@ -118,8 +118,8 @@ service cloud.firestore {
           && d.payment in ['cash', 'telebirr', 'cbe_birr']
           && d.tip is int && d.tip >= 0 && d.tip <= 1000
           && d.total == d.subtotal + d.deliveryFee + d.tip
-          && optStr(d.customerName, 60) && str(d.orderNo, 20)
-          && optStr(d.originAddress, 200) && str(d.destAddress, 200)
+          && d.customerName.size() <= 60 && d.orderNo.size() <= 20
+          && d.originAddress.size() <= 200 && d.destAddress.size() > 0 && d.destAddress.size() <= 200
           && d.destLat > 3 && d.destLat < 15 && d.destLng > 32 && d.destLng < 48;
       }
       function storeOrderOk(d, cfg, store) {
