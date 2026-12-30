@@ -149,6 +149,24 @@ class ViewModelTest {
         act { navigateTo(AppScreen.MAP); navigateTo(AppScreen.ORDERS); navigateBack() }; assertEquals(AppScreen.HOME, screen)
     }
 
+    @Test fun addressOutsideTheServiceAreaIsRefusedWithAClearReason() = go {
+        signUp(); act { addAddress("Far", "House 1", "", GeoCoordinate(51.5, -0.12)) }
+        assertEquals("err_outside_area", vm.message.value); assertTrue(vm.addresses.value.isEmpty())
+        address(); assertEquals(1, vm.addresses.value.size)
+    }
+
+    @Test fun courierFormClosesOnlyAfterTheServerTookIt() = go {
+        signUp(); var closed = false
+        act { saveDriver("Rider", "12", "AA 1", DeliveryVehicleType.MOTORBIKE, "Bole") { closed = true } }
+        assertEquals("err_phone", vm.message.value); assertFalse("edits stay on screen", closed)
+        backend.offline = true
+        act { saveDriver("Rider", "0922345678", "AA 1", DeliveryVehicleType.MOTORBIKE, "Bole") { closed = true } }
+        assertEquals("err_network", vm.message.value); assertFalse(closed)
+        backend.offline = false
+        act { saveDriver("Rider", "0922345678", "AA 1", DeliveryVehicleType.MOTORBIKE, "Bole") { closed = true } }
+        assertTrue(closed); assertEquals("Rider", vm.driver.value?.name)
+    }
+
     @Test fun weakLoginsAreStoppedOnThePhone() = go {
         act { signUp("bad", "password1", "N", "0911234567") }; assertEquals("err_email", vm.message.value)
         act { signUp("a@b.co", "short", "N", "0911234567") }; assertEquals("err_weak_password", vm.message.value)

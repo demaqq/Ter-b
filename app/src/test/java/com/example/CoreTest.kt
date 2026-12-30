@@ -57,5 +57,13 @@ class CoreTest {
         assertEquals("About 20 min", TerbStrings.get("about_min", Language.ENGLISH, 20))
     }
 
+    @Test fun serviceAreaIsTheBoxTheRulesAccept() {
+        assertTrue(Geo.inServiceArea(GeoCoordinate(9.0125, 38.7695)))
+        assertTrue(Geo.inServiceArea(GeoCoordinate(14.9, 47.9)))
+        listOf(GeoCoordinate(51.5, -0.12), GeoCoordinate(3.0, 38.0), GeoCoordinate(9.0, 48.0), GeoCoordinate(0.0, 0.0)).forEach {
+            assertTrue("$it", !Geo.inServiceArea(it))
+        }
+    }
+
     @Test fun emptyCart() = assertTrue(Cart().isEmpty && Cart().subtotal == 0)
 }

@@ -38,6 +38,9 @@ object Geo {
         val minutes = distanceKm(from, to) * 1.4 / vehicle.speedKmh * 60 + 5
         return (ceil(minutes / 5) * 5).toInt()
     }
+
+    /** The same box the database rules accept for a drop-off, a parcel pickup and a courier position. */
+    fun inServiceArea(p: GeoCoordinate) = p.lat > 3 && p.lat < 15 && p.lng > 32 && p.lng < 48
 }
 
 object Codes {

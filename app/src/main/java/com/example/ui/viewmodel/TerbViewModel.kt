@@ -35,6 +35,7 @@ import com.example.model.StoreCategory
 import com.example.model.TerbStrings
 import com.example.model.UserProfile
 import com.example.util.EthiopianPhone
+import com.example.util.Geo
 import com.example.util.Notifier
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -196,6 +197,8 @@ class TerbViewModel @JvmOverloads constructor(
     fun chooseAddress(id: String) { _addressId.value = id; prefs.addressId = id }
 
     fun addAddress(title: String, details: String, area: String, at: GeoCoordinate) {
+        // The database refuses an order to a point outside this area with a vague error, so say it here.
+        if (!Geo.inServiceArea(at)) { _message.value = "err_outside_area"; return }
         val entity = SavedAddressEntity(
             id = UUID.randomUUID().toString(),
             title = title.trim().take(40),
@@ -301,6 +304,7 @@ class TerbViewModel @JvmOverloads constructor(
         when {
             store == null || items.isEmpty -> _message.value = "err_cart_empty"
             to == null -> _message.value = "err_no_address"
+            !Geo.inServiceArea(GeoCoordinate(to.latitude, to.longitude)) -> _message.value = "err_outside_area"
             !config.value.acceptingOrders -> _message.value = "err_paused"
             !store.isOpen -> _message.value = "err_store_closed"
             else -> submit(uid, NewOrder.FromStore(
@@ -317,6 +321,8 @@ class TerbViewModel @JvmOverloads constructor(
         when {
             from == null || to == null -> _message.value = "err_parcel_address"
             from.id == to.id -> _message.value = "err_same_address"
+            !Geo.inServiceArea(GeoCoordinate(from.latitude, from.longitude)) || !Geo.inServiceArea(GeoCoordinate(to.latitude, to.longitude)) ->
+                _message.value = "err_outside_area"
             receiver == null -> _message.value = "err_phone"
             !config.value.acceptingOrders -> _message.value = "err_paused"
             else -> submit(uid, NewOrder.Parcel(
@@ -351,13 +357,14 @@ class TerbViewModel @JvmOverloads constructor(
     fun saveMenuItem(storeId: String, item: MenuItem) = action("saved") { backend.saveMenuItem(storeId, item) }
 
     // ---------- courier ----------
-    fun saveDriver(name: String, phone: String, plate: String, vehicle: DeliveryVehicleType, zone: String) {
+    /** [onSaved] runs only once the server took it, so the form stays open with the courier's edits otherwise. */
+    fun saveDriver(name: String, phone: String, plate: String, vehicle: DeliveryVehicleType, zone: String, onSaved: () -> Unit = {}) {
         val uid = user.value?.uid ?: return navigateTo(AppScreen.AUTH)
         val normal = EthiopianPhone.normalize(phone)
         when {
             name.isBlank() || plate.isBlank() || zone.isBlank() -> _message.value = "err_fill_all"
             normal == null -> _message.value = "err_phone"
-            else -> action("driver_sent") {
+            else -> action("driver_sent", then = onSaved) {
                 backend.saveDriver(uid, DriverProfile(name.trim().take(60), normal, plate.trim().take(20), vehicle, zone.trim().take(60)))
             }
         }

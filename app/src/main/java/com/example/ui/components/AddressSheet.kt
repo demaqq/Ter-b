@@ -142,7 +142,8 @@ fun AddressSheetContent(viewModel: TerbViewModel, onPick: (SavedAddressEntity) -
             contentColor = if (pin != null) com.example.ui.theme.TerbInk else MaterialTheme.colorScheme.onSurface,
             onClick = { placingPin = true }
         )
-        MutedText(tr(if (pin != null) "pin_placed" else "pin_why"), Modifier.padding(top = 4.dp))
+        val outside = start != null && !Geo.inServiceArea(start)
+        MutedText(tr(if (outside) "err_outside_area" else if (pin != null) "pin_placed" else "pin_why"), Modifier.padding(top = 4.dp).testTag("pin_note"))
         if (placingPin) PinPicker(
             start ?: AddisLandmarks.all.first().coordinate, chosen = start != null, dark = dark,
             onPick = {
@@ -158,7 +159,7 @@ fun AddressSheetContent(viewModel: TerbViewModel, onPick: (SavedAddressEntity) -
         TerbField(details, { details = it }, tr("address_details"), Modifier.testTag("address_details"), singleLine = false)
         Spacer(Modifier.height(12.dp))
         TerbButton(
-            tr("save"), enabled = start != null && title.isNotBlank() && details.isNotBlank(),
+            tr("save"), enabled = start != null && !outside && title.isNotBlank() && details.isNotBlank(),
             modifier = Modifier.fillMaxWidth().testTag("address_save"),
             onClick = {
                 viewModel.addAddress(title, details, landmark?.displayName(language).orEmpty(), start!!)

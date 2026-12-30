@@ -283,14 +283,17 @@ fun EmptyState(emoji: String, title: String, text: String, action: (@Composable 
 }
 
 @Composable
-fun ConfirmDialog(title: String, text: String, confirm: String, onConfirm: () -> Unit, onDismiss: () -> Unit, extra: @Composable () -> Unit = {}) {
+fun ConfirmDialog(
+    title: String, text: String, confirm: String, onConfirm: () -> Unit, onDismiss: () -> Unit,
+    confirmEnabled: Boolean = true, extra: @Composable () -> Unit = {}
+) {
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(title, style = MaterialTheme.typography.titleLarge) },
         text = { Column { Text(text); extra() } },
         confirmButton = {
-            TextButton(onClick = onConfirm, modifier = Modifier.testTag("dialog_confirm")) {
-                Text(confirm, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
+            TextButton(onClick = onConfirm, enabled = confirmEnabled, modifier = Modifier.testTag("dialog_confirm")) {
+                Text(confirm, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface.copy(alpha = if (confirmEnabled) 1f else 0.38f))
             }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text(tr("back"), color = MaterialTheme.colorScheme.onSurfaceVariant) } }

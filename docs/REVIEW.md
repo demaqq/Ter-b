@@ -45,7 +45,8 @@ The first round of testing used demo mode. Running the live Firebase code with t
 
 - Customers can place a pin when they add an address. It wins over GPS and the chosen area. The area name is dropped when the pin is more than 1.5 km from it.
 - Shop pins stand on the shop's exact position, and area names keep clear of pins and buttons.
-- Without a Google Maps key the map is a simple drawing of central Addis, so the pin is approximate and the screen says so.
+- Without a Google Maps key the pin is placed on the OpenStreetMap street map (OpenFreeMap tiles), as everywhere else in the app.
+- A pin outside the delivery area is refused when the address is saved, with a clear message, instead of failing later at checkout.
 - Found in testing and fixed: on Android 15 and later the confirm button was off the screen; a late GPS answer could replace a placed pin; the clock was unreadable in the app's dark mode.
 - Not tested: a successful GPS fix and Google Maps. The test phones have neither.
 
@@ -67,4 +68,4 @@ The first round of testing used demo mode. Running the live Firebase code with t
 - Saved addresses stay on the phone after signing out.
 - Approving couriers and adding shops is done in the Firebase console.
 - The Oromo, Tigrinya and Somali texts need a native speaker's check. Shop and courier screens are in Amharic and English only.
-- The drawn map is an approximation; use a Google Maps key for real streets.
+- Street detail in the free map depends on what OpenStreetMap has for that part of Addis.

@@ -196,7 +196,11 @@ private fun ActiveJob(o: Order, viewModel: TerbViewModel) {
     }
     if (askPin) {
         var pin by remember { mutableStateOf("") }
-        ConfirmDialog(tr("delivery_code"), tr("ask_code"), tr("do_arrived"), onConfirm = { if (pin.length == 4) { askPin = false; viewModel.deliverOrder(o.id, pin) } }, onDismiss = { askPin = false }) {
+        // Deliver stays greyed out until all 4 digits are in, so a short code never looks like a dead button.
+        ConfirmDialog(
+            tr("delivery_code"), tr("ask_code"), tr("do_arrived"), onConfirm = { if (pin.length == 4) { askPin = false; viewModel.deliverOrder(o.id, pin) } },
+            onDismiss = { askPin = false }, confirmEnabled = pin.length == 4
+        ) {
             TerbField(pin, { v -> pin = v.filter { it in '0'..'9' }.take(4) }, tr("delivery_code"), Modifier.padding(top = 12.dp).testTag("pin_input"), keyboard = KeyboardType.NumberPassword)
         }
     }
@@ -223,6 +227,6 @@ private fun DriverForm(current: DriverProfile?, viewModel: TerbViewModel, onDone
                 items(DeliveryVehicleType.entries) { v -> TerbChip("${v.emoji} ${v.displayName(language)}", v == vehicle, { vehicle = v }) }
             }
         }
-        item { TerbButton(tr("send_application"), { viewModel.saveDriver(name, phone, plate, vehicle, zone); onDone() }, Modifier.fillMaxWidth().testTag("driver_submit"), enabled = !busy) }
+        item { TerbButton(tr("send_application"), { viewModel.saveDriver(name, phone, plate, vehicle, zone, onDone) }, Modifier.fillMaxWidth().testTag("driver_submit"), enabled = !busy) }
     }
 }
