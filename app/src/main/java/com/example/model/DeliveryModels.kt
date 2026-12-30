@@ -172,6 +172,9 @@ data class Order(
     val customerCanCancel get() = status == OrderStatus.PLACED && !hasCourier
     val storeCanCancel get() = (status == OrderStatus.PLACED || status == OrderStatus.PREPARING) && !hasCourier
     val courierCanRelease get() = hasCourier && (status == OrderStatus.PLACED || status == OrderStatus.PREPARING)
+    /** The steps the tracking screen shows. Parcels go straight from ordered to picked up, with no shop preparing them. */
+    val trackingSteps: List<OrderStatus>
+        get() = OrderStatus.entries.filter { it.step >= 0 && !(isParcel && it == OrderStatus.PREPARING) }
     /** What the courier keeps from this order. */
     val courierEarning get() = deliveryFee + tip
 
