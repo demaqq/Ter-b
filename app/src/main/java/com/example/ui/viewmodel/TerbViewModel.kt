@@ -365,8 +365,13 @@ class TerbViewModel @JvmOverloads constructor(
         when {
             name.isBlank() || plate.isBlank() || zone.isBlank() -> _message.value = "err_fill_all"
             normal == null -> _message.value = "err_phone"
-            else -> action("driver_sent", then = onSaved) {
-                backend.saveDriver(uid, DriverProfile(name.trim().take(60), normal, plate.trim().take(20), vehicle, zone.trim().take(60)))
+            else -> {
+                val next = DriverProfile(name.trim().take(60), normal, plate.trim().take(20), vehicle, zone.trim().take(60))
+                // Only the area changed: the courier stays approved, so this is not a new application.
+                val old = driver.value
+                val keepsApproval = old != null && old.approved && old.name == next.name && old.phone == next.phone &&
+                    old.plate == next.plate && old.vehicle == next.vehicle
+                action(if (keepsApproval) "saved" else "driver_sent", then = onSaved) { backend.saveDriver(uid, next) }
             }
         }
     }
