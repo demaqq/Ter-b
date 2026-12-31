@@ -148,11 +148,12 @@ class FirebaseBackend(
         orders.document(orderId).collection("private").document("pin").snapshots().map { it?.getString("pin") }
 
     /** The last order that was sent but not confirmed. Retrying it reuses the same document, so it cannot be placed twice. */
-    private var unconfirmed: Pair<NewOrder, DocumentReference>? = null
+    private var unconfirmed: Pair<Any, DocumentReference>? = null
 
     override suspend fun placeOrder(uid: String, order: NewOrder, config: AppConfig): String = call {
-        val ref = unconfirmed?.takeIf { it.first == order }?.second ?: orders.document()
-        unconfirmed = order to ref
+        val key = order.retryKey()
+        val ref = unconfirmed?.takeIf { it.first == key }?.second ?: orders.document()
+        unconfirmed = key to ref
         val no = Codes.orderNo(if (order is NewOrder.Parcel) "PKG" else "TRB")
         db.runTransaction { tx ->
             if (tx.get(ref).exists()) return@runTransaction null

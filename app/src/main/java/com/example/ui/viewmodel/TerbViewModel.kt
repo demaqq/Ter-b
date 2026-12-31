@@ -354,7 +354,8 @@ class TerbViewModel @JvmOverloads constructor(
     fun acceptOrder(id: String) = action { backend.acceptOrder(id) }
     fun markReady(id: String) = action { backend.markReady(id) }
     fun setStoreOpen(id: String, open: Boolean) = action { backend.setStoreOpen(id, open) }
-    fun saveMenuItem(storeId: String, item: MenuItem) = action("saved") { backend.saveMenuItem(storeId, item) }
+    /** [onSaved] runs only once the server took it, so the edit sheet keeps the owner's typing on a failure. */
+    fun saveMenuItem(storeId: String, item: MenuItem, onSaved: () -> Unit = {}) = action("saved", then = onSaved) { backend.saveMenuItem(storeId, item) }
 
     // ---------- courier ----------
     /** [onSaved] runs only once the server took it, so the form stays open with the courier's edits otherwise. */

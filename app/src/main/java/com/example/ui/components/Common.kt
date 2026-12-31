@@ -62,6 +62,7 @@ import com.example.model.Language
 import com.example.model.MapLandmark
 import com.example.model.MenuItem
 import com.example.model.Order
+import com.example.model.OrderLine
 import com.example.model.Store
 import com.example.model.TerbStrings
 import com.example.ui.theme.TerbInk
@@ -80,6 +81,7 @@ fun etb(amount: Int): String = "%,d %s".format(java.util.Locale.US, amount, tr("
 private val Language.usesFidel get() = this == Language.AMHARIC || this == Language.TIGRINYA
 fun Store.displayName(l: Language) = if (l.usesFidel && amharicName.isNotBlank()) amharicName else name
 fun MenuItem.displayName(l: Language) = if (l.usesFidel && amharicName.isNotBlank()) amharicName else name
+fun OrderLine.displayName(l: Language) = if (l.usesFidel && amharicName.isNotBlank()) amharicName else name
 fun DeliveryVehicleType.displayName(l: Language) = if (l.usesFidel) labelAm else labelEn
 fun MapLandmark.displayName(l: Language) = if (l.usesFidel) amharicName else name
 
@@ -90,7 +92,7 @@ fun Order.title(): String = if (isParcel) tr("parcel_title", tr(parcelType?.key 
 fun Order.summary(): String {
     val l = LocalLanguage.current
     return if (isParcel) "$originAddress → $destinationAddress"
-    else lines.joinToString(", ") { "${it.quantity}× ${if (l.usesFidel && it.amharicName.isNotBlank()) it.amharicName else it.name}" }
+    else lines.joinToString(", ") { "${it.quantity}× ${it.displayName(l)}" }
 }
 
 @Composable

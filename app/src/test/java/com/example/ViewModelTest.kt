@@ -167,6 +167,17 @@ class ViewModelTest {
         assertTrue(closed); assertEquals("Rider", vm.driver.value?.name)
     }
 
+    @Test fun menuEditClosesOnlyAfterTheServerTookIt() = go {
+        var closed = false
+        val dish = item("sample_kitchen", "m01").copy(price = 510)
+        backend.offline = true
+        act { saveMenuItem("sample_kitchen", dish) { closed = true } }
+        assertEquals("err_network", vm.message.value); assertFalse("edits stay on screen", closed); assertEquals(480, item("sample_kitchen", "m01").price)
+        backend.offline = false
+        act { saveMenuItem("sample_kitchen", dish) { closed = true } }
+        assertTrue(closed); assertEquals(510, item("sample_kitchen", "m01").price)
+    }
+
     @Test fun weakLoginsAreStoppedOnThePhone() = go {
         act { signUp("bad", "password1", "N", "0911234567") }; assertEquals("err_email", vm.message.value)
         act { signUp("a@b.co", "short", "N", "0911234567") }; assertEquals("err_weak_password", vm.message.value)
