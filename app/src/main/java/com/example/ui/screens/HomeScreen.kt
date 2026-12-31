@@ -44,7 +44,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -53,6 +52,8 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import coil.compose.AsyncImage
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.R
 import com.example.model.GeoCoordinate
@@ -201,30 +202,67 @@ internal fun storeEstimate(store: Store, viewModel: TerbViewModel): String {
     return tr("about_min", minutes) + " • " + fee
 }
 
+/** Big photo-first shop card, like Zomato and beU: cover, time on the photo, then name, tags and fee. */
 @Composable
 internal fun StoreCard(store: Store, viewModel: TerbViewModel, modifier: Modifier = Modifier) {
     val favorites by viewModel.favorites.collectAsStateWithLifecycle()
     val language = LocalLanguage.current
     val fav = store.id in favorites
-    TerbCard(modifier.testTag("store_card_${store.id}"), onClick = { viewModel.openStore(store.id) }) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            ItemImage(store.emoji, "", 64.dp, Modifier.alpha(if (store.isOpen) 1f else 0.5f))
-            Spacer(Modifier.width(12.dp))
-            Column(Modifier.weight(1f)) {
-                BoldText(store.displayName(language), maxLines = 1)
-                MutedText((listOf(store.neighborhood) + store.tags.take(2)).joinToString(" • "), maxLines = 1)
-                Spacer(Modifier.height(4.dp))
-                if (store.isOpen) Text(storeEstimate(store, viewModel), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurface, maxLines = 1)
-                else Text(tr("closed_now"), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = TerbRed)
-            }
-            IconButton(onClick = { viewModel.toggleFavorite(store.id) }, modifier = Modifier.testTag("fav_${store.id}")) {
-                Icon(
-                    if (fav) Icons.Default.Favorite else Icons.Default.FavoriteBorder, contentDescription = tr("favorite"),
-                    tint = if (fav) TerbRed else MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(20.dp)
+    Surface(
+        shape = RoundedCornerShape(20.dp), color = MaterialTheme.colorScheme.surface,
+        border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+        modifier = modifier.fillMaxWidth().testTag("store_card_${store.id}")
+    ) {
+        Column(Modifier.clickable { viewModel.openStore(store.id) }) {
+            Box(Modifier.fillMaxWidth().height(136.dp).background(Brush.linearGradient(coverColors(store.category)))) {
+                Text(store.emoji, fontSize = 56.sp, modifier = Modifier.align(Alignment.Center))
+                if (store.coverUrl.isNotEmpty()) AsyncImage(
+                    model = store.coverUrl, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.matchParentSize()
                 )
+                Box(Modifier.matchParentSize().background(Brush.verticalGradient(listOf(Color.Transparent, TerbInk.copy(alpha = 0.55f)))))
+                if (!store.isOpen) Box(Modifier.matchParentSize().background(TerbInk.copy(alpha = 0.6f)), contentAlignment = Alignment.Center) {
+                    Text(tr("closed_now"), color = Color.White, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
+                }
+                Surface(shape = androidx.compose.foundation.shape.CircleShape, color = Color.White.copy(alpha = 0.92f), modifier = Modifier.align(Alignment.TopEnd).padding(8.dp).size(36.dp)) {
+                    IconButton(onClick = { viewModel.toggleFavorite(store.id) }, modifier = Modifier.testTag("fav_${store.id}")) {
+                        Icon(
+                            if (fav) Icons.Default.Favorite else Icons.Default.FavoriteBorder, contentDescription = tr("favorite"),
+                            tint = if (fav) TerbRed else TerbInk, modifier = Modifier.size(18.dp)
+                        )
+                    }
+                }
+                if (store.isOpen) Surface(shape = RoundedCornerShape(10.dp), color = Color.White, modifier = Modifier.align(Alignment.BottomStart).padding(10.dp)) {
+                    Text(
+                        tr("about_min", store.prepMinutes + rideMinutesTo(store, viewModel)), style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.Bold, color = TerbInk, modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                    )
+                }
+            }
+            Column(Modifier.padding(horizontal = 14.dp, vertical = 12.dp)) {
+                BoldText(store.displayName(language), maxLines = 1)
+                MutedText((store.tags.take(3) + store.neighborhood).filter { it.isNotBlank() }.joinToString(" • "), maxLines = 1)
+                Spacer(Modifier.height(4.dp))
+                Text(storeEstimate(store, viewModel).substringAfterLast(" • "), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
             }
         }
     }
+}
+
+@Composable
+private fun rideMinutesTo(store: Store, viewModel: TerbViewModel): Int {
+    val address by viewModel.address.collectAsStateWithLifecycle()
+    val vehicle by viewModel.vehicle.collectAsStateWithLifecycle()
+    val a = address ?: return 0
+    return Geo.rideMinutes(store.coordinate, GeoCoordinate(a.latitude, a.longitude), vehicle)
+}
+
+/** A warm colour per kind of shop for cards without a photo. */
+internal fun coverColors(c: StoreCategory) = when (c) {
+    StoreCategory.RESTAURANTS -> listOf(Color(0xFFFFB74D), Color(0xFFE65100))
+    StoreCategory.GROCERIES -> listOf(Color(0xFFAED581), Color(0xFF2E7D32))
+    StoreCategory.PHARMACY -> listOf(Color(0xFF80DEEA), Color(0xFF00838F))
+    StoreCategory.BAKERY -> listOf(Color(0xFFFFE082), Color(0xFFBF8F00))
+    else -> listOf(Color(0xFFB0BEC5), Color(0xFF455A64))
 }
 
 @Composable

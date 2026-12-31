@@ -9,6 +9,9 @@ Everything here works on Firebase's free Spark plan.
 3. **Firestore Database → Create database:** production mode. Choose the location carefully, it cannot be changed later.
 4. **Project settings → Your apps → Add app → Android.** Package name: `com.aistudio.terbdelivery.kxtrbz`
    Download `google-services.json` and put it in the `app/` folder. Git ignores this file because the repo is public; keep your own copy.
+   To have GitHub build a test app that uses your project, also paste the file's contents into a
+   repository secret named `GOOGLE_SERVICES_JSON` (GitHub → Settings → Secrets and variables → Actions).
+   Without the file the app runs as a demo: sample shops, nothing saved online, a "DEMO" banner on top.
 
 > The package name can never change after the first Play Store upload. If you want something like
 > `com.terb.delivery`, change `applicationId` in `app/build.gradle.kts` **before** step 4.
@@ -53,11 +56,21 @@ Everyone first creates an account in the app. Find their UID under Authenticatio
 A new shop is a document in `stores` with the same fields as a sample shop, plus `published: true`.
 Owners add dishes themselves.
 
-## 5. Google Maps (optional)
+## 5. Maps and routes
 
-Without a key the app shows its own drawn map of Addis Ababa. For real maps: enable *Maps SDK for
-Android* in Google Cloud (needs a billing account), restrict the key to this package name and signing
-certificate, copy `.env.example` to `.env` and fill in the key.
+Without a key the app shows a real OpenStreetMap street map (OpenFreeMap tiles, free, no account).
+Road routes, distance and minutes come from an OSRM server set in `ROUTER_URL`. The default is OSRM's
+public demo server: fine for testing, not for launch. Run your own OSRM, or point `ROUTER_URL` at an
+OSRM-compatible router, before going live.
+
+For Google Maps instead:
+1. In Google Cloud, create a project and turn on billing.
+2. Enable *Maps SDK for Android*.
+3. Create an API key and restrict it to *Android apps*: this package name and your signing
+   certificate's SHA-1 (debug and release). Restrict its APIs to *Maps SDK for Android* only.
+4. Copy `.env.example` to `.env`, set `MAPS_API_KEY`, and rebuild. Never commit `.env`.
+
+The app then uses Google Maps for the shop map and order tracking, with the same road route drawn on it.
 
 ## 6. Test with three phones
 

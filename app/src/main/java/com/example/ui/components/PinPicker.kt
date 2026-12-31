@@ -35,7 +35,6 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.DialogWindowProvider
 import androidx.core.view.WindowCompat
-import com.example.model.AddisLandmarks
 import com.example.model.GeoCoordinate
 import com.example.ui.theme.TerbRed
 import com.example.util.Geo
@@ -83,9 +82,9 @@ fun PinPicker(start: GeoCoordinate, chosen: Boolean, dark: Boolean, onPick: (Geo
                     )
                     val target = camera.position.target
                     LaunchedEffect(target) { move(GeoCoordinate(target.latitude, target.longitude)) }
-                } else AddisCartographicMap(
-                    Modifier.fillMaxSize().testTag("pin_map"), style = if (dark) AddisMapStyle.NIGHT else AddisMapStyle.DAYLIGHT,
-                    startAt = begin, startZoom = 3f, onCenterChange = ::move
+                } else StreetMap(
+                    pins = emptyList(), modifier = Modifier.fillMaxSize().testTag("pin_map"),
+                    focus = MapFocus.Center(begin, 17.0), focusKey = begin, onCenter = { at, _ -> move(at) }
                 )
                 // The icon's tip is 2/24 above its bottom edge; this puts the tip on the exact middle of the map.
                 Icon(Icons.Default.LocationOn, contentDescription = null, tint = TerbRed, modifier = Modifier.align(Alignment.Center).offset(y = (-20).dp).size(48.dp))
@@ -93,13 +92,6 @@ fun PinPicker(start: GeoCoordinate, chosen: Boolean, dark: Boolean, onPick: (Geo
             }
             Column(Modifier.fillMaxWidth().padding(16.dp)) {
                 BoldText(tr("pin_hint"))
-                if (!hasMapsKey) {
-                    // Past the drawn roads the map is empty, so say in words where the pin is.
-                    val at = moved ?: begin
-                    val near = AddisLandmarks.all.minBy { Geo.distanceKm(it.coordinate, at) }
-                    BoldText(tr("pin_near", "%.1f".format(java.util.Locale.US, Geo.distanceKm(near.coordinate, at)), near.displayName(LocalLanguage.current)), Modifier.padding(top = 4.dp).testTag("pin_near"))
-                }
-                if (!hasMapsKey) MutedText(tr("pin_simple_map"), Modifier.padding(top = 4.dp))
                 Spacer(Modifier.height(12.dp))
                 TerbButton(tr("pin_confirm"), { onPick(moved ?: begin) }, Modifier.fillMaxWidth().testTag("pin_confirm"), enabled = canStart || moved != null)
             }

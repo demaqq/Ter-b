@@ -2,12 +2,14 @@ package com.example
 
 import com.example.data.BackendException
 import com.example.data.DemoBackend
+import com.example.data.MAX_PIN_TRIES
 import com.example.data.NewOrder
 import com.example.data.OrderMapper
 import com.example.data.Prefs
 import com.example.data.SampleCatalog
 import com.example.data.SavedCart
 import com.example.data.SavedLine
+import com.example.data.retryKey
 import com.example.model.AppConfig
 import com.example.model.Cart
 import com.example.model.CartLine
@@ -24,6 +26,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Test
@@ -42,6 +45,14 @@ class BackendTest {
         PackageType.DOCUMENT, GeoCoordinate(9.022, 38.802), "Megenagna", "Test Customer", DeliveryVehicleType.BICYCLE, PaymentMethod.TELEBIRR,
         GeoCoordinate(8.9952, 38.7884), "Bole", contact.copy(receiverPhone = "+251911000002")
     )
+
+    @Test fun aRetryMatchesTheCustomersChoicesNotTheWholeLiveShop() {
+        val shopChangedMeanwhile = storeOrder.copy(store = storeOrder.store.copy(prepMinutes = storeOrder.store.prepMinutes + 10, tags = listOf("new")))
+        assertEquals("same order, so the same document", storeOrder.retryKey(), shopChangedMeanwhile.retryKey())
+        assertNotEquals(storeOrder.retryKey(), storeOrder.copy(tip = 50).retryKey())
+        assertNotEquals(storeOrder.retryKey(), storeOrder.copy(cart = storeOrder.cart.copy(lines = storeOrder.cart.lines.take(1))).retryKey())
+        assertEquals(parcel.retryKey(), parcel.copy().retryKey()); assertNotEquals(parcel.retryKey(), parcel.copy(originAddress = "Piassa").retryKey())
+    }
 
     @Test fun sampleShopsAreComplete() {
         assertEquals(6, catalog.size)
@@ -102,6 +113,19 @@ class BackendTest {
         refused("err_wrong_pin") { b.deliverOrder(id, if (pin == "0000") "1111" else "0000") }
         b.deliverOrder(id, pin); assertEquals(OrderStatus.ARRIVED, order().status)
         b.rateOrder(id, 5); refused { b.rateOrder(id, 1) }
+    }
+
+    @Test fun deliveryCodeLocksAfterFiveWrongGuesses() = runTest {
+        val b = DemoBackend(catalog)
+        val driver = DriverProfile("Rider", "+251911000003", "AA 1", DeliveryVehicleType.MOTORBIKE, "Bole", approved = true, online = true)
+        val id = b.placeOrder("demo", storeOrder, config)
+        b.acceptOrder(id); b.claimOrder(id, "demo", driver)
+        b.advanceOrder(id, OrderStatus.PICKED_UP); b.advanceOrder(id, OrderStatus.ON_THE_WAY)
+        val pin = b.pin(id).first()!!
+        val wrong = if (pin == "0000") "1111" else "0000"
+        suspend fun refusedWith(code: String): String = try { b.deliverOrder(id, code); "" } catch (e: BackendException) { e.key }
+        repeat(MAX_PIN_TRIES) { assertEquals("err_wrong_pin", refusedWith(wrong)) }
+        assertEquals("the right code no longer works after five wrong ones", "err_too_many_tries", refusedWith(pin))
     }
 
     @Test fun cartIsRemembered() {

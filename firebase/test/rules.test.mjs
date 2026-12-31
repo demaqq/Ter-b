@@ -69,6 +69,8 @@ function place(by, id, data, { contact = true, pin = '4821' } = {}) {
 const upd = (by, id, data) => updateDoc(doc(db(by), 'orders', id), { ...data, updatedAt: serverTimestamp() });
 const claim = (by, id) => upd(by, id, { courierId: by, courierName: 'Rider', courierPhone: '+251911000002', courierPlate: 'AA 1', awaitingCourier: false });
 const accept = (id) => upd('shop', id, { status: 'preparing', awaitingCourier: true });
+const guess = (by, id, pinGuess, pinTries) => upd(by, id, { pinGuess, pinTries });
+const deliver = (by, id) => upd(by, id, { status: 'arrived', deliveredAt: serverTimestamp() });
 
 test('guests can browse published shops only', async () => {
   await assertSucceeds(getDoc(doc(db(), 'stores/s1')));
@@ -137,14 +139,17 @@ test('full shop order: accept, claim, pick up, ride, deliver with code, rate', a
   await assertSucceeds(claim('rider', 'o'));
   await assertFails(claim('rider2', 'o')); // only one courier wins
   await assertSucceeds(upd('shop', 'o', { ready: true }));
-  await assertFails(upd('rider', 'o', { status: 'arrived', deliveredAt: serverTimestamp(), handoverPin: '4821' })); // no skipping
+  await assertFails(guess('rider', 'o', '4821', 1)); // no skipping
+  await assertFails(deliver('rider', 'o'));
   await assertSucceeds(upd('rider', 'o', { status: 'picked' }));
   await assertSucceeds(upd('rider', 'o', { courierLat: 9.005, courierLng: 38.77, courierAt: serverTimestamp() }));
   await assertSucceeds(upd('rider', 'o', { status: 'on_the_way' }));
   await assertFails(getDoc(doc(db('rider'), 'orders/o/private/pin')));
-  await assertFails(upd('rider', 'o', { status: 'arrived', deliveredAt: serverTimestamp(), handoverPin: '0000' }));
+  await assertSucceeds(guess('rider', 'o', '0000', 1));
+  await assertFails(deliver('rider', 'o')); // wrong code recorded, so closing is refused
   await assertFails(upd('cust', 'o', { rating: 5 }));
-  await assertSucceeds(upd('rider', 'o', { status: 'arrived', deliveredAt: serverTimestamp(), handoverPin: '4821' }));
+  await assertSucceeds(guess('rider', 'o', '4821', 2));
+  await assertSucceeds(deliver('rider', 'o'));
   await assertFails(upd('cust', 'o', { rating: 9 }));
   await assertSucceeds(upd('cust', 'o', { rating: 5 }));
   await assertFails(upd('cust', 'o', { rating: 1 }));
@@ -268,4 +273,20 @@ test('orders exactly as the Android app writes them are accepted', async () => {
   };
   await assertSucceeds(send('app-store', store, contact));
   await assertSucceeds(send('app-parcel', pkg, parcelContact));
+});
+
+test('a courier gets five tries at the delivery code', async () => {
+  await place('cust', 'o', storeOrder());
+  await accept('o');
+  await claim('rider', 'o');
+  await upd('rider', 'o', { status: 'picked' });
+  await upd('rider', 'o', { status: 'on_the_way' });
+  await assertFails(guess('rider', 'o', '0001', 2)); // the count must go up by exactly one
+  await assertFails(guess('rider', 'o', '12a4', 1));
+  await assertFails(guess('rider2', 'o', '0001', 1)); // not the assigned courier
+  for (let n = 1; n <= 5; n++) await assertSucceeds(guess('rider', 'o', String(n).padStart(4, '0'), n));
+  await assertFails(guess('rider', 'o', '4821', 6)); // out of tries
+  await assertFails(deliver('rider', 'o'));
+  await assertFails(upd('rider', 'o', { pinGuess: '4821', pinTries: 5 })); // the count cannot be rewound
+  await assertFails(upd('rider', 'o', { status: 'arrived', deliveredAt: serverTimestamp(), handoverPin: '4821' })); // the old one-step path is gone
 });

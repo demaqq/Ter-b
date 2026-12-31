@@ -25,8 +25,11 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.model.GeoCoordinate
 import com.example.model.StoreCategory
-import com.example.ui.components.AddisCartographicMap
-import com.example.ui.components.AddisMapStyle
+import com.example.ui.components.MapFocus
+import com.example.ui.components.MapPin
+import com.example.ui.components.PinKind
+import com.example.ui.components.StreetMap
+import com.example.ui.components.ADDIS_ABABA
 import com.example.ui.components.LocalLanguage
 import com.example.ui.components.TERB_DARK_MAP_STYLE_JSON
 import com.example.ui.components.TERB_LIGHT_MAP_STYLE_JSON
@@ -48,7 +51,8 @@ import com.google.maps.android.compose.Marker
 import com.google.maps.android.compose.MarkerState
 import com.google.maps.android.compose.rememberCameraPositionState
 
-private val ADDIS = LatLng(9.0125, 38.7695)
+private val ADDIS = LatLng(ADDIS_ABABA.lat, ADDIS_ABABA.lng)
+private const val HOME_PIN = "home"
 
 @Composable
 fun MapScreen(viewModel: TerbViewModel) {
@@ -83,11 +87,19 @@ fun MapScreen(viewModel: TerbViewModel) {
                 }
                 home?.let { h -> Marker(state = remember(h) { MarkerState(h.latLng()) }, icon = BitmapDescriptorFactory.defaultMarker(BitmapDescriptorFactory.HUE_AZURE)) }
             }
-        } else AddisCartographicMap(
-            Modifier.fillMaxSize().testTag("addis_map"), style = if (dark) AddisMapStyle.NIGHT else AddisMapStyle.DAYLIGHT, stores = stores,
-            selectedStoreId = selected?.id, onStoreClick = { viewModel.selectStoreOnMap(it.id) }, onMapTap = { viewModel.selectStoreOnMap(null) },
-            homeCoord = home, focusCoord = selected?.coordinate, focusZoom = selected?.let { 1.38f }, recenterTrigger = recenter, controlsOnTop = true
-        )
+        } else {
+            val pins = remember(stores, selected?.id, home) {
+                stores.map { MapPin(it.id, it.coordinate, if (it.id == selected?.id) PinKind.SELECTED else PinKind.STORE) } +
+                    listOfNotNull(home?.let { MapPin(HOME_PIN, it, PinKind.HOME) })
+            }
+            StreetMap(
+                pins, Modifier.fillMaxSize().testTag("addis_map"),
+                focus = selected?.let { MapFocus.Center(it.coordinate, 15.0) } ?: MapFocus.Center(home ?: ADDIS_ABABA, 13.0),
+                focusKey = selected?.id to recenter,
+                onPinClick = { id -> if (id != HOME_PIN) viewModel.selectStoreOnMap(id) },
+                onMapTap = { viewModel.selectStoreOnMap(null) }
+            )
+        }
 
         LazyRow(Modifier.align(Alignment.TopStart), contentPadding = PaddingValues(14.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             items(StoreCategory.entries.filter { it != StoreCategory.PACKAGE }) { c -> TerbChip(tr(c.key), c == category, { viewModel.setCategory(c) }, icon = categoryIcon(c)) }

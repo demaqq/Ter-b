@@ -148,11 +148,12 @@ class FirebaseBackend(
         orders.document(orderId).collection("private").document("pin").snapshots().map { it?.getString("pin") }
 
     /** The last order that was sent but not confirmed. Retrying it reuses the same document, so it cannot be placed twice. */
-    private var unconfirmed: Pair<NewOrder, DocumentReference>? = null
+    private var unconfirmed: Pair<Any, DocumentReference>? = null
 
     override suspend fun placeOrder(uid: String, order: NewOrder, config: AppConfig): String = call {
-        val ref = unconfirmed?.takeIf { it.first == order }?.second ?: orders.document()
-        unconfirmed = order to ref
+        val key = order.retryKey()
+        val ref = unconfirmed?.takeIf { it.first == key }?.second ?: orders.document()
+        unconfirmed = key to ref
         val no = Codes.orderNo(if (order is NewOrder.Parcel) "PKG" else "TRB")
         db.runTransaction { tx ->
             if (tx.get(ref).exists()) return@runTransaction null
@@ -200,14 +201,22 @@ class FirebaseBackend(
     override suspend fun advanceOrder(orderId: String, status: OrderStatus) =
         update(orders.document(orderId), mapOf("status" to status.key))
 
-    override suspend fun deliverOrder(orderId: String, pin: String) = try {
-        update(
-            orders.document(orderId),
-            mapOf("status" to OrderStatus.ARRIVED.key, "deliveredAt" to FieldValue.serverTimestamp(), "handoverPin" to pin)
-        )
-    } catch (e: BackendException) {
-        // The rules refuse this step only when the code is wrong or the order moved on.
-        throw if (e.key == "err_order_changed") BackendException("err_wrong_pin", e) else e
+    /** Two writes, so the rules can count guesses: record the guess, then close the order (passes only on the right code). */
+    override suspend fun deliverOrder(orderId: String, pin: String) {
+        val ref = orders.document(orderId)
+        try {
+            update(ref, mapOf("pinGuess" to pin, "pinTries" to FieldValue.increment(1)))
+        } catch (e: BackendException) {
+            if (e.key != "err_order_changed") throw e
+            val tries = call { ref.get().await().getLong("pinTries") ?: 0L }
+            throw if (tries >= MAX_PIN_TRIES) BackendException("err_too_many_tries", e) else e
+        }
+        try {
+            update(ref, mapOf("status" to OrderStatus.ARRIVED.key, "deliveredAt" to FieldValue.serverTimestamp()))
+        } catch (e: BackendException) {
+            // The rules refuse this step only when the code is wrong or the order moved on.
+            throw if (e.key == "err_order_changed") BackendException("err_wrong_pin", e) else e
+        }
     }
 
     override suspend fun updateCourierLocation(orderId: String, at: GeoCoordinate) = update(

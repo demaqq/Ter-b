@@ -192,10 +192,17 @@ service cloud.firestore {
           || (r.status == (r.type == 'store' ? 'preparing' : 'placed')
             && d.status == 'picked' && changes(d, r, ['status']))
           || (r.status == 'picked' && d.status == 'on_the_way' && changes(d, r, ['status']))
-          // delivery needs the customer's 4-digit code
+          // Delivery needs the customer's 4-digit code, in two steps so wrong guesses are counted:
+          // 1. record a guess (allowed whether or not it is right, at most 5 times per order),
+          // 2. close the order, which passes only if the recorded guess is the code.
+          // A refused write leaves no trace, so a one-step check could be retried 10,000 times.
+          || (r.status == 'on_the_way' && r.get('pinTries', 0) < 5
+            && d.pinGuess is string && d.pinGuess.matches('^[0-9]{4}$')
+            && d.pinTries == r.get('pinTries', 0) + 1
+            && changes(d, r, ['pinGuess', 'pinTries']))
           || (r.status == 'on_the_way' && d.status == 'arrived' && d.deliveredAt == request.time
-            && d.handoverPin == get(/databases/$(database)/documents/orders/$(orderId)/private/pin).data.pin
-            && changes(d, r, ['status', 'deliveredAt', 'handoverPin']))
+            && r.get('pinGuess', '') == get(/databases/$(database)/documents/orders/$(orderId)/private/pin).data.pin
+            && changes(d, r, ['status', 'deliveredAt']))
           || (r.status in ['placed', 'preparing', 'picked', 'on_the_way']
             && inEthiopia(d.courierLat, d.courierLng) && d.courierAt == request.time
             && changes(d, r, ['courierLat', 'courierLng', 'courierAt'])));
