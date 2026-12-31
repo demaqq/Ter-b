@@ -9,6 +9,7 @@ import com.example.data.Prefs
 import com.example.data.SampleCatalog
 import com.example.data.SavedCart
 import com.example.data.SavedLine
+import com.example.data.retryKey
 import com.example.model.AppConfig
 import com.example.model.Cart
 import com.example.model.CartLine
@@ -25,6 +26,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Test
@@ -43,6 +45,14 @@ class BackendTest {
         PackageType.DOCUMENT, GeoCoordinate(9.022, 38.802), "Megenagna", "Test Customer", DeliveryVehicleType.BICYCLE, PaymentMethod.TELEBIRR,
         GeoCoordinate(8.9952, 38.7884), "Bole", contact.copy(receiverPhone = "+251911000002")
     )
+
+    @Test fun aRetryMatchesTheCustomersChoicesNotTheWholeLiveShop() {
+        val shopChangedMeanwhile = storeOrder.copy(store = storeOrder.store.copy(prepMinutes = storeOrder.store.prepMinutes + 10, tags = listOf("new")))
+        assertEquals("same order, so the same document", storeOrder.retryKey(), shopChangedMeanwhile.retryKey())
+        assertNotEquals(storeOrder.retryKey(), storeOrder.copy(tip = 50).retryKey())
+        assertNotEquals(storeOrder.retryKey(), storeOrder.copy(cart = storeOrder.cart.copy(lines = storeOrder.cart.lines.take(1))).retryKey())
+        assertEquals(parcel.retryKey(), parcel.copy().retryKey()); assertNotEquals(parcel.retryKey(), parcel.copy(originAddress = "Piassa").retryKey())
+    }
 
     @Test fun sampleShopsAreComplete() {
         assertEquals(6, catalog.size)

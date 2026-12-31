@@ -3,11 +3,13 @@ package com.example
 import android.Manifest
 import android.app.Application
 import android.os.Build
+import android.graphics.Color as AColor
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
+import androidx.activity.SystemBarStyle
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -29,6 +31,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -79,6 +82,13 @@ class MainActivity : ComponentActivity() {
         setContent {
             val viewModel: TerbViewModel = viewModel()
             val dark by viewModel.isDarkTheme.collectAsStateWithLifecycle()
+            // The theme is chosen in the app, so the clock and battery must follow it and not the phone's setting.
+            LaunchedEffect(dark) {
+                enableEdgeToEdge(
+                    SystemBarStyle.auto(AColor.TRANSPARENT, AColor.TRANSPARENT) { dark || viewModel.isDemo },
+                    SystemBarStyle.auto(AColor.argb(0xe6, 0xff, 0xff, 0xff), AColor.argb(0x80, 0x1b, 0x1b, 0x1b)) { dark }
+                )
+            }
             MyApplicationTheme(darkTheme = dark) { TerbAppRoot(viewModel) }
         }
     }
@@ -96,7 +106,7 @@ fun TerbAppRoot(viewModel: TerbViewModel) {
     val driver by viewModel.driver.collectAsStateWithLifecycle()
     val screen = stack.last()
     val snackbar = remember { SnackbarHostState() }
-    var addressSheet by remember { mutableStateOf(false) }
+    var addressSheet by rememberSaveable { mutableStateOf(false) }
 
     LaunchedEffect(message) {
         message?.let { key ->

@@ -130,7 +130,7 @@ private fun IncomingOrder(o: Order, viewModel: TerbViewModel, busy: Boolean) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) { BoldText("${o.orderNo} • ${o.customerName}", Modifier.weight(1f)); MutedText(shortDate(o.createdAt)) }
         Spacer(Modifier.height(6.dp))
         o.lines.forEach { l ->
-            BoldText("${l.quantity}× ${if (language.code in setOf("am", "ti") && l.amharicName.isNotBlank()) l.amharicName else l.name}")
+            BoldText("${l.quantity}× ${l.displayName(language)}")
             if (l.note.isNotBlank()) MutedText("📝 ${l.note}")
         }
         AmountRow(tr("subtotal"), etb(o.subtotal), strong = true)
@@ -186,7 +186,7 @@ private fun MenuEditor(store: Store, viewModel: TerbViewModel, busy: Boolean) {
                 TerbField(item.emoji, { item = item.copy(emoji = it.take(8)) }, tr("item_emoji"))
                 TerbField(item.imageUrl, { item = item.copy(imageUrl = it.trim().take(500)) }, tr("item_photo"), keyboard = KeyboardType.Uri, placeholder = "https://…")
                 val value = price.toIntOrNull() ?: 0
-                TerbButton(tr("save"), { viewModel.saveMenuItem(store.id, item.copy(name = item.name.trim(), price = value)); editing = null }, Modifier.fillMaxWidth().padding(bottom = 20.dp), enabled = !busy && item.name.isNotBlank() && value > 0)
+                TerbButton(tr("save"), { viewModel.saveMenuItem(store.id, item.copy(name = item.name.trim(), price = value)) { editing = null } }, Modifier.fillMaxWidth().padding(bottom = 20.dp), enabled = !busy && item.name.isNotBlank() && value > 0)
             }
         }
     }
