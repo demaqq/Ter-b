@@ -262,6 +262,7 @@ object TerbStrings {
         t("err_bad_login", "Wrong email or password", "ኢሜይል ወይም የይለፍ ቃል ተሳስቷል", "", "", ""),
         t("err_email", "Enter a valid email", "ትክክለኛ ኢሜይል ያስገቡ", "", "", ""),
         t("err_sign_in", "Please sign in first", "እባክዎ መጀመሪያ ይግቡ", "", "", ""),
+        t("err_outside_area", "This spot is outside the area Terb delivers to. Move the pin.", "ይህ ቦታ ተርብ ከሚያደርስበት ክልል ውጭ ነው። ፒኑን ያንቀሳቅሱ።", "", "", ""),
         t("err_phone", "Enter an Ethiopian mobile number, like 0911 234 567", "የኢትዮጵያ ሞባይል ቁጥር ያስገቡ፣ ለምሳሌ 0911 234 567", "Lakkoofsa Itoophiyaa galchaa, fkn 0911 234 567", "ናይ ኢትዮጵያ ቁጽሪ ኣእትዉ፣ ንኣብነት 0911 234 567", "Geli lambar Itoobiya, tusaale 0911 234 567"),
         t("err_fill_all", "Please fill in every field", "እባክዎ ሁሉንም ይሙሉ", "", "", ""),
         t("err_cart_empty", "Your cart is empty", "ቅርጫትዎ ባዶ ነው", "", "", ""),

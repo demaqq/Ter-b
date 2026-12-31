@@ -53,12 +53,14 @@ import com.example.ui.components.AmountRow
 import com.example.ui.components.BoldText
 import com.example.ui.components.ConfirmDialog
 import com.example.ui.components.EmptyState
+import com.example.ui.components.LocalLanguage
 import com.example.ui.components.MutedText
 import com.example.ui.components.ScreenHeader
 import com.example.ui.components.TerbButton
 import com.example.ui.components.TerbCard
 import com.example.ui.components.TrackingMap
 import com.example.ui.components.dial
+import com.example.ui.components.displayName
 import com.example.ui.components.etb
 import com.example.ui.components.title
 import com.example.ui.components.tr
@@ -79,6 +81,7 @@ fun LiveTrackingScreen(viewModel: TerbViewModel) {
     val dark by viewModel.isDarkTheme.collectAsStateWithLifecycle()
     val busy by viewModel.busy.collectAsStateWithLifecycle()
     val context = LocalContext.current
+    val language = LocalLanguage.current
     var cancelling by remember { mutableStateOf(false) }
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(Unit) { while (true) { delay(30_000); now = System.currentTimeMillis() } }
@@ -136,7 +139,7 @@ fun LiveTrackingScreen(viewModel: TerbViewModel) {
                         BoldText(order.title())
                         MutedText("${order.originAddress} → ${order.destinationAddress}")
                         HorizontalDivider(Modifier.padding(vertical = 8.dp), color = MaterialTheme.colorScheme.outline)
-                        order.lines.forEach { AmountRow("${it.quantity}× ${it.name}" + if (it.note.isNotBlank()) " (${it.note})" else "", etb(it.price * it.quantity)) }
+                        order.lines.forEach { AmountRow("${it.quantity}× ${it.displayName(language)}" + if (it.note.isNotBlank()) " (${it.note})" else "", etb(it.price * it.quantity)) }
                         AmountRow(tr("delivery_fee"), etb(order.deliveryFee))
                         if (order.tip > 0) AmountRow(tr("courier_tip"), etb(order.tip))
                         AmountRow(tr("total"), etb(order.total), strong = true)
@@ -173,7 +176,8 @@ private fun statusDetail(o: Order, now: Long): String = when {
 @Composable
 private fun Steps(o: Order) {
     Row(verticalAlignment = Alignment.Top) {
-        (0..4).forEach { i ->
+        o.trackingSteps.forEachIndexed { n, s ->
+            val i = s.step
             val done = i < o.status.step || o.status == OrderStatus.ARRIVED
             val current = i == o.status.step && !done
             Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -183,7 +187,7 @@ private fun Steps(o: Order) {
                 ) {
                     Box(contentAlignment = Alignment.Center) {
                         if (done) Icon(Icons.Default.Check, contentDescription = null, tint = Color.White, modifier = Modifier.size(16.dp))
-                        else Text("${i + 1}", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = if (current) TerbInk else MaterialTheme.colorScheme.onSurfaceVariant)
+                        else Text("${n + 1}", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = if (current) TerbInk else MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
                 Spacer(Modifier.height(4.dp))

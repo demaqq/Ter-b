@@ -58,6 +58,19 @@ sealed interface NewOrder {
     }
 }
 
+/**
+ * What a retry must match to reuse the first attempt's order document: what the customer chose, not the
+ * whole live shop record. The shop can change in between (another dish edited), and that must not turn a
+ * retry of an order that did reach the server into a second order.
+ */
+internal fun NewOrder.retryKey(): Any = when (this) {
+    is NewOrder.FromStore -> listOf(
+        store.id, cart.lines.map { listOf(it.item.id, it.item.price, it.quantity, it.note) },
+        customerName, vehicle, payment, tip, destination, destinationAddress, contact
+    )
+    is NewOrder.Parcel -> this
+}
+
 /** Errors the UI has a translated message for. */
 class BackendException(val key: String, cause: Throwable? = null) : Exception(key, cause)
 

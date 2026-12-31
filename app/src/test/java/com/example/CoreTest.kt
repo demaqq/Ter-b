@@ -5,9 +5,13 @@ import com.example.model.Cart
 import com.example.model.DeliveryVehicleType
 import com.example.model.GeoCoordinate
 import com.example.model.Language
+import com.example.model.Order
+import com.example.model.OrderLine
 import com.example.model.OrderStatus
 import com.example.model.PackageType
+import com.example.model.PaymentMethod
 import com.example.model.TerbStrings
+import com.example.ui.components.displayName
 import com.example.util.Codes
 import com.example.util.EthiopianPhone
 import com.example.util.Geo
@@ -57,5 +61,30 @@ class CoreTest {
         assertEquals("About 20 min", TerbStrings.get("about_min", Language.ENGLISH, 20))
     }
 
+    @Test fun serviceAreaIsTheBoxTheRulesAccept() {
+        assertTrue(Geo.inServiceArea(GeoCoordinate(9.0125, 38.7695)))
+        assertTrue(Geo.inServiceArea(GeoCoordinate(14.9, 47.9)))
+        listOf(GeoCoordinate(51.5, -0.12), GeoCoordinate(3.0, 38.0), GeoCoordinate(9.0, 48.0), GeoCoordinate(0.0, 0.0)).forEach {
+            assertTrue("$it", !Geo.inServiceArea(it))
+        }
+    }
+
     @Test fun emptyCart() = assertTrue(Cart().isEmpty && Cart().subtotal == 0)
+
+    @Test fun parcelsSkipThePreparingStepOnTheTrackingScreen() {
+        val p = GeoCoordinate(9.0, 38.75)
+        val order = Order(
+            id = "o1", orderNo = "PKG-1", isParcel = false, customerId = "c", customerName = "N", subtotal = 0, deliveryFee = 0, tip = 0, total = 0,
+            vehicle = DeliveryVehicleType.MOTORBIKE, payment = PaymentMethod.CASH, origin = p, originAddress = "A", destination = p, destinationAddress = "B", createdAt = 0
+        )
+        assertEquals(listOf(0, 1, 2, 3, 4), order.trackingSteps.map { it.step })
+        assertEquals(listOf(OrderStatus.PLACED, OrderStatus.PICKED_UP, OrderStatus.ON_THE_WAY, OrderStatus.ARRIVED), order.copy(isParcel = true).trackingSteps)
+    }
+
+    @Test fun orderLinesShowTheAmharicNameInFidelLanguages() {
+        val line = OrderLine("Shiro", "ሽሮ", 120, 1, "", "m1")
+        assertEquals("ሽሮ", line.displayName(Language.AMHARIC)); assertEquals("ሽሮ", line.displayName(Language.TIGRINYA))
+        assertEquals("Shiro", line.displayName(Language.ENGLISH)); assertEquals("Shiro", line.displayName(Language.OROMO))
+        assertEquals("Shiro", line.copy(amharicName = "").displayName(Language.AMHARIC))
+    }
 }
