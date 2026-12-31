@@ -1,10 +1,6 @@
 package com.example.ui.screens
 
-import android.content.Intent
-import android.net.Uri
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -18,597 +14,204 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Chat
 import androidx.compose.material.icons.filled.Call
 import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.ElectricBolt
-import androidx.compose.material.icons.filled.LocationOn
-import androidx.compose.material.icons.filled.NearMe
-import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Star
-import androidx.compose.material.icons.filled.Storefront
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
+import androidx.compose.material.icons.filled.StarBorder
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.example.model.GeoCoordinate
-import com.example.model.Language
-import com.example.model.TerbStrings
-import com.example.ui.components.GoogleMapsRealView
-import com.example.ui.components.InteractiveMapView
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.model.ChatChannel
+import com.example.model.Order
+import com.example.model.OrderStatus
+import com.example.ui.components.AmountRow
+import com.example.ui.components.BoldText
+import com.example.ui.components.ConfirmDialog
+import com.example.ui.components.EmptyState
+import com.example.ui.components.LocalLanguage
+import com.example.ui.components.MutedText
+import com.example.ui.components.ScreenHeader
+import com.example.ui.components.TerbButton
+import com.example.ui.components.TerbCard
+import com.example.ui.components.TrackingMap
+import com.example.ui.components.dial
+import com.example.ui.components.displayName
+import com.example.ui.components.etb
+import com.example.ui.components.title
+import com.example.ui.components.tr
 import com.example.ui.theme.TerbEmerald
-import com.example.ui.theme.TerbEmeraldContainer
+import com.example.ui.theme.TerbInk
+import com.example.ui.theme.TerbRed
 import com.example.ui.theme.TerbYellow
-import com.example.ui.viewmodel.AppScreen
 import com.example.ui.viewmodel.TerbViewModel
+import com.example.util.Geo
+import kotlinx.coroutines.delay
+
+private const val SLOW_SHOP_MS = 10 * 60_000L
 
 @Composable
-fun LiveTrackingScreen(
-    viewModel: TerbViewModel
-) {
+fun LiveTrackingScreen(viewModel: TerbViewModel) {
+    val tracked by viewModel.trackedOrder.collectAsStateWithLifecycle()
+    val pin by viewModel.trackedPin.collectAsStateWithLifecycle()
+    val dark by viewModel.isDarkTheme.collectAsStateWithLifecycle()
+    val busy by viewModel.busy.collectAsStateWithLifecycle()
     val context = LocalContext.current
-    val language by viewModel.selectedLanguage.collectAsState()
-    val activeOrder by viewModel.activeOrder.collectAsState()
-    val orderHistory by viewModel.orderHistory.collectAsState()
-    val courierDriver by viewModel.activeCourier.collectAsState()
-    val mapMode by viewModel.mapProviderMode.collectAsState()
+    val language = LocalLanguage.current
+    var cancelling by remember { mutableStateOf(false) }
+    var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(Unit) { while (true) { delay(30_000); now = System.currentTimeMillis() } }
 
-    val currentOrder = activeOrder
-    val isOrderActive = currentOrder != null
-    val progress = (currentOrder?.currentProgress ?: 0.5f).coerceIn(0f, 1f)
-    val isDelivered = currentOrder?.orderStatus == "status_arrived"
-    val etaMinutes = if (isDelivered) 0 else ((1f - progress) * 20f).toInt().coerceAtLeast(1)
+    val order = tracked
+    Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+        ScreenHeader(order?.orderNo ?: tr("track_order"), viewModel::navigateBack)
+        if (order == null) { EmptyState("🧾", tr("no_orders"), tr("cart_empty_text")); return@Column }
 
-    val currentStep = when (currentOrder?.orderStatus) {
-        "status_placed" -> 0
-        "status_preparing" -> 1
-        "status_picked" -> 2
-        "status_on_the_way" -> 3
-        else -> 4
-    }
-
-    val originCoord = if (currentOrder != null) {
-        GeoCoordinate(currentOrder.originLat, currentOrder.originLng)
-    } else {
-        GeoCoordinate(9.0105, 38.7618)
-    }
-    val destCoord = if (currentOrder != null) {
-        GeoCoordinate(currentOrder.destinationLat, currentOrder.destinationLng)
-    } else {
-        GeoCoordinate(8.9952, 38.7884)
-    }
-
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background)
-    ) {
-        // Upper 60%: Muted, High-Contrast Map with Zomato-Style Hero ETA Card
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .weight(if (isOrderActive) 1.42f else 1.55f)
-        ) {
-            if (mapMode == 0) {
-                GoogleMapsRealView(
-                    modifier = Modifier.fillMaxSize(),
-                    originCoord = originCoord,
-                    destCoord = destCoord,
-                    courierProgress = progress,
-                    vehicleType = courierDriver.vehicleType,
-                    isDelivered = isDelivered,
-                    storeName = currentOrder?.storeOrSenderName ?: "Kategna Restaurant",
-                    customerAddress = currentOrder?.destinationAddress ?: "Bole Atlas, Addis Ababa",
-                    topCardOffset = 68.dp,
-                    onSwitchToVector = { viewModel.setMapProviderMode(1) }
-                )
-            } else {
-                InteractiveMapView(
-                    modifier = Modifier.fillMaxSize(),
-                    originCoord = originCoord,
-                    destCoord = destCoord,
-                    courierProgress = progress,
-                    isDelivered = isDelivered,
-                    vehicleType = courierDriver.vehicleType,
-                    showControls = true,
-                    showNavigationHeader = isOrderActive && !isDelivered,
-                    navHeaderTopOffset = 68.dp
-                )
+        LazyColumn(contentPadding = PaddingValues(bottom = 24.dp)) {
+            if (!order.status.isFinished) item {
+                Box(Modifier.fillMaxWidth().height(260.dp)) {
+                    TrackingMap(order.origin, order.destination, order.courierLocation, dark, Modifier.fillMaxSize())
+                }
             }
+            item {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Column {
+                        Text(
+                            tr("status_" + order.status.key), style = MaterialTheme.typography.headlineSmall,
+                            color = if (order.status == OrderStatus.CANCELLED) TerbRed else MaterialTheme.colorScheme.onBackground, modifier = Modifier.testTag("tracking_status")
+                        )
+                        MutedText(statusDetail(order, now))
+                    }
+                    if (order.status != OrderStatus.CANCELLED) Steps(order)
 
-            // Floating Hero ETA Badge (Top-Start) + Map/Nav Mode Toggle (Top-End)
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .align(Alignment.TopCenter)
-                    .padding(start = 12.dp, end = 12.dp, top = 10.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                if (currentOrder != null) {
-                    Surface(
-                        shape = RoundedCornerShape(18.dp),
-                        color = Color(0xFF0F172A).copy(alpha = 0.94f),
-                        border = BorderStroke(1.dp, if (isDelivered) TerbEmerald else TerbYellow.copy(alpha = 0.6f)),
-                        shadowElevation = 6.dp
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(8.dp)
-                                    .clip(CircleShape)
-                                    .background(if (isDelivered) TerbEmerald else TerbYellow)
-                            )
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Column {
-                                Text(
-                                    text = if (isDelivered) "ARRIVED" else "ETA $etaMinutes min",
-                                    fontSize = 13.sp,
-                                    fontWeight = FontWeight.Black,
-                                    color = Color.White
-                                )
-                                Text(
-                                    text = if (isDelivered) "Order completed" else "LIVE • Addis GPS",
-                                    fontSize = 9.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = if (isDelivered) TerbEmerald else TerbYellow
-                                )
+                    if (order.hasCourier && !order.status.isFinished && pin != null) TerbCard(border = TerbYellow, color = MaterialTheme.colorScheme.primaryContainer) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) { BoldText(tr("delivery_code")); MutedText(tr(if (order.isParcel) "delivery_code_parcel" else "delivery_code_text")) }
+                            Text(pin.orEmpty(), fontSize = 28.sp, fontWeight = FontWeight.Black, letterSpacing = 4.sp, color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.testTag("tracking_pin"))
+                        }
+                    }
+                    if (order.hasCourier) ContactCard(
+                        "🛵", order.courierName, order.courierPlate,
+                        onCall = { context.dial(order.courierPhone) }, onChat = { viewModel.openChat(order.id, ChatChannel.COURIER) }, active = !order.status.isFinished
+                    )
+                    if (!order.isParcel) ContactCard(
+                        "🍳", order.storeName, order.originAddress, onCall = null,
+                        onChat = { viewModel.openChat(order.id, ChatChannel.STORE) }, active = !order.status.isFinished
+                    )
+                    if (order.status == OrderStatus.ARRIVED) TerbCard {
+                        BoldText(tr(if (order.rating == null) "rate_title" else "rate_done"))
+                        Row {
+                            (1..5).forEach { n ->
+                                IconButton(onClick = { viewModel.rateOrder(order.id, n) }, enabled = order.rating == null && !busy, modifier = Modifier.testTag("rate_$n")) {
+                                    Icon(
+                                        if (n <= (order.rating ?: 0)) Icons.Default.Star else Icons.Default.StarBorder, contentDescription = "$n",
+                                        tint = if (n <= (order.rating ?: 0)) TerbYellow else MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(30.dp)
+                                    )
+                                }
                             }
                         }
                     }
-                } else {
-                    Spacer(modifier = Modifier.width(4.dp))
-                }
-
-                // Compact Map Mode Switcher Pill
-                Surface(
-                    shape = RoundedCornerShape(20.dp),
-                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.96f),
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-                    shadowElevation = 5.dp
-                ) {
-                    Row(
-                        modifier = Modifier.padding(3.dp),
-                        horizontalArrangement = Arrangement.spacedBy(2.dp)
-                    ) {
-                        Surface(
-                            shape = RoundedCornerShape(16.dp),
-                            color = if (mapMode == 0) TerbYellow else Color.Transparent,
-                            modifier = Modifier
-                                .minimumInteractiveComponentSize()
-                                .clickable { viewModel.setMapProviderMode(0) }
-                                .testTag("tracking_mode_google")
-                        ) {
-                            Text(
-                                text = "Map",
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = if (mapMode == 0) Color(0xFF0F172A) else MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
-                            )
-                        }
-
-                        Surface(
-                            shape = RoundedCornerShape(16.dp),
-                            color = if (mapMode == 1) TerbYellow else Color.Transparent,
-                            modifier = Modifier
-                                .minimumInteractiveComponentSize()
-                                .clickable { viewModel.setMapProviderMode(1) }
-                                .testTag("tracking_mode_vector")
-                        ) {
-                            Text(
-                                text = "Nav",
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = if (mapMode == 1) Color(0xFF0F172A) else MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
-                            )
-                        }
+                    TerbCard {
+                        BoldText(order.title())
+                        MutedText("${order.originAddress} → ${order.destinationAddress}")
+                        HorizontalDivider(Modifier.padding(vertical = 8.dp), color = MaterialTheme.colorScheme.outline)
+                        order.lines.forEach { AmountRow("${it.quantity}× ${it.displayName(language)}" + if (it.note.isNotBlank()) " (${it.note})" else "", etb(it.price * it.quantity)) }
+                        AmountRow(tr("delivery_fee"), etb(order.deliveryFee))
+                        if (order.tip > 0) AmountRow(tr("courier_tip"), etb(order.tip))
+                        AmountRow(tr("total"), etb(order.total), strong = true)
+                        MutedText(tr("pay_" + order.payment.key))
+                    }
+                    if (order.status.isFinished && !order.isParcel) TerbButton(tr("reorder"), { viewModel.reorder(order) }, Modifier.fillMaxWidth())
+                    if (order.customerCanCancel) TextButton(onClick = { cancelling = true }, enabled = !busy, modifier = Modifier.fillMaxWidth().testTag("tracking_cancel")) {
+                        Text(tr("cancel_order"), color = TerbRed, fontWeight = FontWeight.Bold)
                     }
                 }
             }
         }
+    }
+    if (cancelling && order != null) ConfirmDialog(
+        tr("cancel_order"), tr("cancel_text"), tr("cancel_order"),
+        onConfirm = { cancelling = false; viewModel.cancelOrder(order.id, "Customer cancelled") }, onDismiss = { cancelling = false }
+    )
+}
 
-        // Lower Rounded Route Sheet
-        Surface(
-            shape = RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp),
-            color = MaterialTheme.colorScheme.surface,
-            shadowElevation = 10.dp,
-            modifier = Modifier
-                .fillMaxWidth()
-                .weight(1f)
-        ) {
-            LazyColumn(
-                modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 96.dp)
-            ) {
-                // Sheet Handle
-                item {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(bottom = 10.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(width = 38.dp, height = 4.dp)
-                                .background(MaterialTheme.colorScheme.outline, RoundedCornerShape(2.dp))
-                        )
+@Composable
+private fun statusDetail(o: Order, now: Long): String = when {
+    o.status == OrderStatus.CANCELLED -> o.cancelReason
+    o.status == OrderStatus.ARRIVED -> shortDate(o.deliveredAt ?: o.createdAt)
+    o.status == OrderStatus.PLACED && o.isParcel -> tr(if (o.hasCourier) "courier_coming" else "finding_courier")
+    o.status == OrderStatus.PLACED -> tr(if (now - o.createdAt > SLOW_SHOP_MS) "shop_slow" else "waiting_shop")
+    o.status == OrderStatus.PREPARING -> tr(if (o.hasCourier) "courier_coming" else "finding_courier")
+    o.courierLocation != null -> {
+        val age = ((now - (o.courierLocationAt ?: now)) / 60_000).toInt().coerceAtLeast(0)
+        tr("arrives_about", Geo.rideMinutes(o.courierLocation, o.destination, o.vehicle)) + if (age > 2) " • " + tr("location_age", age) else ""
+    }
+    else -> tr("no_live_location")
+}
+
+@Composable
+private fun Steps(o: Order) {
+    Row(verticalAlignment = Alignment.Top) {
+        o.trackingSteps.forEachIndexed { n, s ->
+            val i = s.step
+            val done = i < o.status.step || o.status == OrderStatus.ARRIVED
+            val current = i == o.status.step && !done
+            Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+                Surface(
+                    shape = CircleShape, modifier = Modifier.size(28.dp),
+                    color = if (done) TerbEmerald else if (current) TerbYellow else MaterialTheme.colorScheme.surfaceVariant
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        if (done) Icon(Icons.Default.Check, contentDescription = null, tint = Color.White, modifier = Modifier.size(16.dp))
+                        else Text("${n + 1}", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = if (current) TerbInk else MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    tr("step_$i"), fontSize = 11.sp, lineHeight = 13.sp, textAlign = TextAlign.Center, fontWeight = if (current) FontWeight.Bold else FontWeight.Medium,
+                    color = if (done || current) MaterialTheme.colorScheme.onBackground else MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+    }
+}
 
-                if (currentOrder != null) {
-                    // 1. Order Status Headline & Replay
-                    item {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = TerbStrings.get(currentOrder.orderStatus, language),
-                                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                                    color = if (isDelivered) TerbEmerald else MaterialTheme.colorScheme.onSurface
-                                )
-                                Text(
-                                    text = "${currentOrder.storeOrSenderName} • ${currentOrder.totalAmountEtb.toInt()} ${TerbStrings.get("etb", language)}",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-
-                            Surface(
-                                shape = CircleShape,
-                                color = MaterialTheme.colorScheme.surfaceVariant,
-                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
-                            ) {
-                                IconButton(
-                                    onClick = { viewModel.restartActiveOrderSimulation() },
-                                    modifier = Modifier.testTag("tracking_replay_button")
-                                ) {
-                                    Icon(
-                                        Icons.Default.Refresh,
-                                        contentDescription = "Replay Live Delivery",
-                                        tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                                        modifier = Modifier.size(19.dp)
-                                    )
-                                }
-                            }
-                        }
-                        Spacer(modifier = Modifier.height(10.dp))
-                    }
-
-                    // 2. Zomato-Style 5-Step Milestone Stepper
-                    item {
-                        val labels = listOf("Placed", "Prep", "Picked", "Route", "Done")
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.Top
-                        ) {
-                            labels.forEachIndexed { index, label ->
-                                val isDone = index < currentStep || isDelivered
-                                val isActive = index == currentStep && !isDelivered
-
-                                Column(
-                                    horizontalAlignment = Alignment.CenterHorizontally,
-                                    modifier = Modifier.width(42.dp)
-                                ) {
-                                    Surface(
-                                        shape = CircleShape,
-                                        color = when {
-                                            isDone -> TerbEmerald
-                                            isActive -> TerbYellow
-                                            else -> MaterialTheme.colorScheme.surfaceVariant
-                                        },
-                                        border = if (isActive) BorderStroke(2.dp, Color(0xFF0F172A)) else null,
-                                        modifier = Modifier.size(24.dp)
-                                    ) {
-                                        Box(contentAlignment = Alignment.Center) {
-                                            if (isDone) {
-                                                Icon(Icons.Default.Check, contentDescription = null, tint = Color.White, modifier = Modifier.size(14.dp))
-                                            } else {
-                                                Text(
-                                                    text = "${index + 1}",
-                                                    fontSize = 10.sp,
-                                                    fontWeight = FontWeight.Bold,
-                                                    color = if (isActive) Color(0xFF0F172A) else MaterialTheme.colorScheme.onSurfaceVariant
-                                                )
-                                            }
-                                        }
-                                    }
-                                    Spacer(modifier = Modifier.height(3.dp))
-                                    Text(
-                                        text = label,
-                                        fontSize = 9.sp,
-                                        fontWeight = if (isActive || isDone) FontWeight.Bold else FontWeight.Medium,
-                                        color = if (isActive || isDone) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
-
-                                if (index < labels.lastIndex) {
-                                    Box(
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .padding(top = 11.dp)
-                                            .height(3.dp)
-                                            .background(
-                                                if (index < currentStep || isDelivered) TerbEmerald else MaterialTheme.colorScheme.surfaceVariant,
-                                                RoundedCornerShape(2.dp)
-                                            )
-                                    )
-                                }
-                            }
-                        }
-                        Spacer(modifier = Modifier.height(14.dp))
-                    }
-
-                    // 3. Courier Profile Card with Call & Chat Pills
-                    item {
-                        Card(
-                            shape = RoundedCornerShape(18.dp),
-                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.background),
-                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(12.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Surface(
-                                    shape = CircleShape,
-                                    color = TerbYellow,
-                                    modifier = Modifier.size(46.dp)
-                                ) {
-                                    Box(contentAlignment = Alignment.Center) {
-                                        Text(text = courierDriver.avatarEmoji, fontSize = 23.sp)
-                                    }
-                                }
-
-                                Spacer(modifier = Modifier.width(10.dp))
-
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = currentOrder.courierName,
-                                        fontWeight = FontWeight.Bold,
-                                        fontSize = 14.sp,
-                                        color = MaterialTheme.colorScheme.onSurface,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                    Row(verticalAlignment = Alignment.CenterVertically) {
-                                        Icon(Icons.Default.Star, contentDescription = "Rating", tint = TerbYellow, modifier = Modifier.size(13.dp))
-                                        Spacer(modifier = Modifier.width(2.dp))
-                                        Text(
-                                            text = "${courierDriver.rating} • ${currentOrder.courierPlate}",
-                                            fontSize = 11.sp,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                    }
-                                }
-
-                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    Surface(
-                                        shape = CircleShape,
-                                        color = TerbEmerald,
-                                        modifier = Modifier
-                                            .size(48.dp)
-                                            .clickable {
-                                                val intent = Intent(Intent.ACTION_DIAL).apply {
-                                                    data = Uri.parse("tel:${currentOrder.courierPhone}")
-                                                }
-                                                context.startActivity(intent)
-                                            }
-                                            .testTag("tracking_call_courier_button")
-                                    ) {
-                                        Box(contentAlignment = Alignment.Center) {
-                                            Icon(Icons.Default.Call, contentDescription = "Call Courier", tint = Color.White, modifier = Modifier.size(20.dp))
-                                        }
-                                    }
-
-                                    Surface(
-                                        shape = CircleShape,
-                                        color = TerbYellow,
-                                        modifier = Modifier
-                                            .size(48.dp)
-                                            .clickable { viewModel.navigateTo(AppScreen.CHAT) }
-                                            .testTag("tracking_chat_courier_button")
-                                    ) {
-                                        Box(contentAlignment = Alignment.Center) {
-                                            Icon(Icons.AutoMirrored.Filled.Chat, contentDescription = "Message Courier", tint = Color(0xFF0F172A), modifier = Modifier.size(20.dp))
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                        Spacer(modifier = Modifier.height(10.dp))
-                    }
-
-                    // 4. Compact Route Summary Card (Pickup -> Dropoff + Items Peek)
-                    item {
-                        Card(
-                            shape = RoundedCornerShape(16.dp),
-                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.background),
-                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Column(modifier = Modifier.padding(12.dp)) {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Icon(Icons.Default.Storefront, contentDescription = null, tint = TerbEmerald, modifier = Modifier.size(16.dp))
-                                    Spacer(modifier = Modifier.width(8.dp))
-                                    Text(
-                                        text = currentOrder.originAddress,
-                                        fontSize = 12.sp,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
-                                HorizontalDivider(
-                                    modifier = Modifier.padding(vertical = 7.dp, horizontal = 24.dp),
-                                    color = MaterialTheme.colorScheme.outline.copy(alpha = 0.5f)
-                                )
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Icon(Icons.Default.LocationOn, contentDescription = null, tint = TerbYellow, modifier = Modifier.size(16.dp))
-                                    Spacer(modifier = Modifier.width(8.dp))
-                                    Text(
-                                        text = currentOrder.destinationAddress,
-                                        fontWeight = FontWeight.SemiBold,
-                                        fontSize = 12.sp,
-                                        color = MaterialTheme.colorScheme.onSurface,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
-                                Spacer(modifier = Modifier.height(6.dp))
-                                Surface(
-                                    shape = RoundedCornerShape(8.dp),
-                                    color = TerbEmeraldContainer.copy(alpha = 0.6f)
-                                ) {
-                                    Text(
-                                        text = "${currentOrder.orderId} • ${currentOrder.itemsSummary}",
-                                        fontSize = 10.sp,
-                                        fontWeight = FontWeight.Medium,
-                                        color = Color(0xFF065F46),
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-                                    )
-                                }
-                            }
-                        }
-                    }
-                } else {
-                    item {
-                        Text(
-                            text = TerbStrings.get("explore_map", language),
-                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                        Spacer(modifier = Modifier.height(4.dp))
-                        Text(
-                            text = if (language == Language.AMHARIC) "በአዲስ አበባ ጎዳናዎች ላይ ንቁ አድራሾችን ይከታተሉ" else "Place an order or send a package to track live on the map.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        Spacer(modifier = Modifier.height(14.dp))
-
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            Button(
-                                onClick = { viewModel.navigateTo(AppScreen.HOME) },
-                                shape = RoundedCornerShape(14.dp),
-                                colors = ButtonDefaults.buttonColors(containerColor = TerbYellow, contentColor = Color(0xFF0F172A)),
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .testTag("tracking_order_food_button")
-                            ) {
-                                Icon(Icons.Default.ElectricBolt, contentDescription = null, modifier = Modifier.size(16.dp))
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text(text = if (language == Language.AMHARIC) "ምግብ እዘዝ" else "Order Food", fontWeight = FontWeight.Bold, fontSize = 13.sp)
-                            }
-
-                            OutlinedButton(
-                                onClick = { viewModel.navigateTo(AppScreen.EXPRESS_PKG) },
-                                shape = RoundedCornerShape(14.dp),
-                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .testTag("tracking_send_package_button")
-                            ) {
-                                Icon(Icons.Default.NearMe, contentDescription = null, tint = MaterialTheme.colorScheme.onSurface, modifier = Modifier.size(16.dp))
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text(
-                                    text = if (language == Language.AMHARIC) "እሽግ ላክ" else "Send Parcel",
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 13.sp,
-                                    color = MaterialTheme.colorScheme.onSurface
-                                )
-                            }
-                        }
-                    }
-                }
-
-                // Recent Order History
-                val otherOrders = orderHistory.filter { it.orderId != currentOrder?.orderId }
-                if (otherOrders.isNotEmpty()) {
-                    item {
-                        Spacer(modifier = Modifier.height(14.dp))
-                        Text(
-                            text = if (language == Language.AMHARIC) "ያለፉ ትዕዛዞች" else "Recent Orders",
-                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                            color = MaterialTheme.colorScheme.onSurface,
-                            modifier = Modifier.padding(vertical = 4.dp)
-                        )
-                    }
-
-                    items(otherOrders, key = { it.orderId }) { pastOrder ->
-                        Card(
-                            shape = RoundedCornerShape(14.dp),
-                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.background),
-                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(vertical = 4.dp)
-                                .clickable { viewModel.selectOrderForTracking(pastOrder) }
-                                .testTag("tracking_history_${pastOrder.orderId}")
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(12.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween
-                            ) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(text = pastOrder.storeOrSenderName, fontWeight = FontWeight.Bold, fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurface)
-                                    Text(text = pastOrder.destinationAddress, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                }
-                                Text(
-                                    text = "${pastOrder.totalAmountEtb.toInt()} ETB",
-                                    color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 12.sp
-                                )
-                            }
-                        }
-                    }
-                }
+@Composable
+internal fun ContactCard(emoji: String, name: String, detail: String, onCall: (() -> Unit)?, onChat: (() -> Unit)?, active: Boolean) {
+    TerbCard {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(emoji, fontSize = 24.sp)
+            Spacer(Modifier.width(10.dp))
+            Column(Modifier.weight(1f)) { BoldText(name, maxLines = 1); MutedText(detail, maxLines = 1) }
+            if (active && onChat != null) IconButton(onClick = onChat, colors = IconButtonDefaults.iconButtonColors(containerColor = TerbYellow, contentColor = TerbInk)) {
+                Icon(Icons.AutoMirrored.Filled.Chat, contentDescription = tr("chat_courier"), modifier = Modifier.size(20.dp))
+            }
+            if (active && onCall != null) IconButton(onClick = onCall, colors = IconButtonDefaults.iconButtonColors(containerColor = TerbEmerald, contentColor = Color.White)) {
+                Icon(Icons.Default.Call, contentDescription = tr("call_courier"), modifier = Modifier.size(20.dp))
             }
         }
     }

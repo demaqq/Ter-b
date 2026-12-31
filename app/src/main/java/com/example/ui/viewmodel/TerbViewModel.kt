@@ -3,777 +3,494 @@ package com.example.ui.viewmodel
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
-import com.example.data.CatalogRepository
+import com.example.data.BackendException
+import com.example.data.Backends
+import com.example.data.NewOrder
+import com.example.data.Prefs
+import com.example.data.SavedCart
+import com.example.data.SavedLine
+import com.example.data.TerbBackend
 import com.example.data.local.TerbDatabase
-import com.example.data.local.entity.OrderEntity
+import com.example.data.local.dao.AddressDao
 import com.example.data.local.entity.SavedAddressEntity
-import com.example.data.local.entity.WalletTransactionEntity
-import com.example.model.CartItem
-import com.example.model.CourierDriver
-import com.example.model.DeliveryPaymentMethod
+import com.example.location.CourierLocationService
+import com.example.location.LocationHelper
+import com.example.model.AppConfig
+import com.example.model.Cart
+import com.example.model.CartLine
+import com.example.model.ChatChannel
+import com.example.model.ChatMessage
 import com.example.model.DeliveryVehicleType
 import com.example.model.DriverProfile
 import com.example.model.GeoCoordinate
 import com.example.model.Language
 import com.example.model.MenuItem
+import com.example.model.Order
+import com.example.model.OrderContact
+import com.example.model.OrderStatus
 import com.example.model.PackageType
+import com.example.model.PaymentMethod
 import com.example.model.Store
 import com.example.model.StoreCategory
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.delay
+import com.example.model.TerbStrings
+import com.example.model.UserProfile
+import com.example.util.EthiopianPhone
+import com.example.util.Geo
+import com.example.util.Notifier
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.firstOrNull
-import kotlinx.coroutines.isActive
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
 import java.util.UUID
 
-enum class AppScreen {
-    HOME,
-    MAP,
-    STORE_DETAIL,
-    EXPRESS_PKG,
-    CART_CHECKOUT,
-    LIVE_TRACKING,
-    CHAT,
-    WALLET,
-    PROFILE,
-    DRIVER_PORTAL
+enum class AppScreen { HOME, MAP, EXPRESS_PKG, ORDERS, PROFILE, STORE_DETAIL, CART_CHECKOUT, LIVE_TRACKING, CHAT, DRIVER_PORTAL, MERCHANT, AUTH }
+
+val TABS = setOf(AppScreen.HOME, AppScreen.MAP, AppScreen.EXPRESS_PKG, AppScreen.ORDERS, AppScreen.PROFILE)
+
+data class ChatTarget(val orderId: String, val channel: ChatChannel)
+
+/** The parts that touch the phone itself. Tests replace them. */
+interface Device {
+    fun notify(id: String, title: String, text: String)
+    fun shareLocation(orderIds: List<String>)
+    suspend fun location(): GeoCoordinate?
 }
 
-enum class ChatChannel(val id: String, val titleAm: String, val titleEn: String, val emoji: String) {
-    DRIVER("driver", "አድራሽ", "Courier", "🛵"),
-    SUPPORT("support", "ድጋፍ", "Support", "🎧"),
-    KITCHEN("kitchen", "ሬስቶራንት", "Kitchen", "🍳")
+private class AndroidDevice(private val app: Application) : Device {
+    override fun notify(id: String, title: String, text: String) = Notifier.show(app, id, title, text)
+    override fun shareLocation(orderIds: List<String>) = CourierLocationService.sync(app, orderIds)
+    override suspend fun location() = LocationHelper.current(app)
 }
 
-enum class PromoResult {
-    SUCCESS,
-    ALREADY_USED,
-    INVALID
-}
+@OptIn(ExperimentalCoroutinesApi::class)
+class TerbViewModel @JvmOverloads constructor(
+    application: Application,
+    private val backend: TerbBackend = Backends.get(application),
+    private val prefs: Prefs = Prefs(application),
+    private val addressDao: AddressDao = TerbDatabase.getDatabase(application).addressDao(),
+    private val device: Device = AndroidDevice(application)
+) : AndroidViewModel(application) {
 
-data class ChatMessage(
-    val id: String,
-    val sender: String,
-    val text: String,
-    val isFromUser: Boolean,
-    val time: String
-)
+    val isDemo = backend.isDemo
 
-class TerbViewModel(application: Application) : AndroidViewModel(application) {
+    // ---------- settings ----------
+    private val _language = MutableStateFlow(prefs.language)
+    val language: StateFlow<Language> = _language.asStateFlow()
+    fun setLanguage(value: Language) { prefs.language = value; _language.value = value }
 
-    private val db = TerbDatabase.getDatabase(application)
-    private val orderDao = db.orderDao()
-    private val addressDao = db.addressDao()
-    private val walletDao = db.walletDao()
-
-    // Theme: false = White / Light theme (default), true = Dark theme
-    private val _isDarkTheme = MutableStateFlow(false)
+    private val _isDarkTheme = MutableStateFlow(prefs.darkTheme)
     val isDarkTheme: StateFlow<Boolean> = _isDarkTheme.asStateFlow()
+    fun toggleTheme() { _isDarkTheme.update { !it }; prefs.darkTheme = _isDarkTheme.value }
 
-    fun toggleTheme() {
-        _isDarkTheme.value = !_isDarkTheme.value
+    private val _favorites = MutableStateFlow(prefs.favorites)
+    val favorites: StateFlow<Set<String>> = _favorites.asStateFlow()
+    fun toggleFavorite(storeId: String) {
+        _favorites.update { if (storeId in it) it - storeId else it + storeId }
+        prefs.favorites = _favorites.value
     }
 
-    fun setDarkTheme(dark: Boolean) {
-        _isDarkTheme.value = dark
+    // ---------- navigation: a real back stack ----------
+    private val _stack = MutableStateFlow(listOf(AppScreen.HOME))
+    val stack: StateFlow<List<AppScreen>> = _stack.asStateFlow()
+
+    fun navigateTo(screen: AppScreen) = _stack.update { s ->
+        when {
+            screen == AppScreen.HOME -> listOf(AppScreen.HOME)
+            screen in TABS -> listOf(AppScreen.HOME, screen)
+            s.last() == screen -> s
+            else -> s - screen + screen
+        }
     }
 
-    // Map Provider: 0 = Google Maps Real Tile Engine, 1 = Vector 3D Engine
-    private val _mapProviderMode = MutableStateFlow(0)
-    val mapProviderMode: StateFlow<Int> = _mapProviderMode.asStateFlow()
+    fun navigateBack() = _stack.update { if (it.size > 1) it.dropLast(1) else it }
 
-    fun setMapProviderMode(mode: Int) {
-        _mapProviderMode.value = mode
+    // ---------- one-line messages and busy state ----------
+    private val _message = MutableStateFlow<String?>(null)
+    /** Key into TerbStrings. */
+    val message: StateFlow<String?> = _message.asStateFlow()
+    fun clearMessage() { _message.value = null }
+
+    private val _busy = MutableStateFlow(false)
+    /** True while a server action runs. Buttons are disabled, so a double tap cannot order twice. */
+    val busy: StateFlow<Boolean> = _busy.asStateFlow()
+
+    private fun action(success: String? = null, then: () -> Unit = {}, block: suspend () -> Unit) {
+        if (!_busy.compareAndSet(expect = false, update = true)) return
+        viewModelScope.launch {
+            try {
+                block()
+                if (success != null) _message.value = success
+                then()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: BackendException) {
+                _message.value = e.key
+            } catch (e: Exception) {
+                android.util.Log.e("Terb", "Action failed", e)
+                _message.value = "err_generic"
+            } finally {
+                _busy.value = false
+            }
+        }
     }
 
-    // Mode: Customer vs Captain (Driver)
-    private val _isCaptainMode = MutableStateFlow(false)
-    val isCaptainMode: StateFlow<Boolean> = _isCaptainMode.asStateFlow()
+    // ---------- live data ----------
+    private fun <T> Flow<T>.state(initial: T) = stateIn(viewModelScope, SharingStarted.Eagerly, initial)
+    private fun <T> perUser(empty: T, source: (String) -> Flow<T>): StateFlow<T> =
+        backend.user.map { it?.uid }.distinctUntilChanged()
+            .flatMapLatest { uid -> if (uid == null) flowOf(empty) else source(uid) }.state(empty)
 
-    // App Navigation & Back Stack Origin
-    private val _currentScreen = MutableStateFlow(AppScreen.HOME)
-    val currentScreen: StateFlow<AppScreen> = _currentScreen.asStateFlow()
+    val config: StateFlow<AppConfig> = backend.config.state(AppConfig())
+    /** Null until the first answer arrives, so the UI can tell "loading" from "none". */
+    val stores: StateFlow<List<Store>?> = backend.stores.map<List<Store>, List<Store>?> { it }.state(null)
+    val user = backend.user
+    val profile: StateFlow<UserProfile?> = perUser(null) { backend.profile(it) }
+    val driver: StateFlow<DriverProfile?> = perUser(null) { backend.driver(it) }
+    val ownedStores: StateFlow<List<Store>> = perUser(emptyList()) { backend.ownedStores(it) }
+    val customerOrders: StateFlow<List<Order>> = perUser(emptyList()) { backend.customerOrders(it) }
 
-    private val _previousScreen = MutableStateFlow(AppScreen.HOME)
-    val previousScreen: StateFlow<AppScreen> = _previousScreen.asStateFlow()
+    val storeOrders: StateFlow<List<Order>> = combine(backend.user, ownedStores) { u, s -> u?.uid?.takeIf { s.isNotEmpty() } }
+        .distinctUntilChanged()
+        .flatMapLatest { if (it == null) flowOf(emptyList()) else backend.storeOrders(it) }.state(emptyList())
 
-    private val _selectedLanguage = MutableStateFlow(Language.AMHARIC)
-    val selectedLanguage: StateFlow<Language> = _selectedLanguage.asStateFlow()
+    private val approvedDriverUid = combine(backend.user, driver) { u, d -> u?.uid?.takeIf { d?.approved == true } }.distinctUntilChanged()
+    val courierOrders: StateFlow<List<Order>> = approvedDriverUid
+        .flatMapLatest { if (it == null) flowOf(emptyList()) else backend.courierOrders(it) }.state(emptyList())
+    val openJobs: StateFlow<List<Order>> = combine(approvedDriverUid, driver) { uid, d -> uid != null && d?.online == true }
+        .distinctUntilChanged()
+        .flatMapLatest { if (it) backend.openJobs() else flowOf(emptyList()) }.state(emptyList())
 
-    // Active Store in Detail view
-    private val _selectedStore = MutableStateFlow<Store?>(null)
-    val selectedStore: StateFlow<Store?> = _selectedStore.asStateFlow()
+    // ---------- browsing ----------
+    private val _category = MutableStateFlow(StoreCategory.ALL)
+    val category: StateFlow<StoreCategory> = _category.asStateFlow()
+    fun setCategory(value: StoreCategory) { _category.value = value }
 
-    // Category Filter & Search
-    private val _selectedCategory = MutableStateFlow(StoreCategory.ALL)
-    val selectedCategory: StateFlow<StoreCategory> = _selectedCategory.asStateFlow()
+    private val _search = MutableStateFlow("")
+    val search: StateFlow<String> = _search.asStateFlow()
+    fun setSearch(value: String) { _search.value = value }
 
-    private val _searchQuery = MutableStateFlow("")
-    val searchQuery: StateFlow<String> = _searchQuery.asStateFlow()
+    private val _vehicle = MutableStateFlow(DeliveryVehicleType.MOTORBIKE)
+    val vehicle: StateFlow<DeliveryVehicleType> = _vehicle.asStateFlow()
+    fun setVehicle(value: DeliveryVehicleType) { _vehicle.value = value }
 
-    // Customer Favorites & Map Screen State
-    private val _favoriteStoreIds = MutableStateFlow(setOf("st_kategna", "st_tomoca"))
-    val favoriteStoreIds: StateFlow<Set<String>> = _favoriteStoreIds.asStateFlow()
+    private val _storeId = MutableStateFlow("")
+    val selectedStore: StateFlow<Store?> = combine(_storeId, stores) { id, all -> all?.firstOrNull { it.id == id } }.state(null)
+    fun openStore(id: String) { _storeId.value = id; navigateTo(AppScreen.STORE_DETAIL) }
+    fun selectStoreOnMap(id: String?) { _storeId.value = id.orEmpty() }
 
-    private val _mapCategoryFilter = MutableStateFlow(StoreCategory.ALL)
-    val mapCategoryFilter: StateFlow<StoreCategory> = _mapCategoryFilter.asStateFlow()
+    // ---------- addresses ----------
+    val addresses: StateFlow<List<SavedAddressEntity>> = addressDao.getAllAddresses().state(emptyList())
+    private val _addressId = MutableStateFlow(prefs.addressId)
+    val address: StateFlow<SavedAddressEntity?> = combine(addresses, _addressId) { all, id -> all.firstOrNull { it.id == id } }.state(null)
 
-    private val _selectedMapStore = MutableStateFlow<Store?>(CatalogRepository.stores.firstOrNull())
-    val selectedMapStore: StateFlow<Store?> = _selectedMapStore.asStateFlow()
+    fun chooseAddress(id: String) { _addressId.value = id; prefs.addressId = id }
 
-    // Delivery Location
-    private val _currentAddress = MutableStateFlow("Bole Atlas, Addis Ababa")
-    val currentAddress: StateFlow<String> = _currentAddress.asStateFlow()
-
-    // Customer Selected Delivery Vehicle Type
-    private val _customerVehicleType = MutableStateFlow(DeliveryVehicleType.MOTORBIKE)
-    val customerVehicleType: StateFlow<DeliveryVehicleType> = _customerVehicleType.asStateFlow()
-
-    // Cart State
-    private val _cartItems = MutableStateFlow<List<CartItem>>(emptyList())
-    val cartItems: StateFlow<List<CartItem>> = _cartItems.asStateFlow()
-
-    private val _courierTipEtb = MutableStateFlow(20.0)
-    val courierTipEtb: StateFlow<Double> = _courierTipEtb.asStateFlow()
-
-    private val _selectedPaymentMethod = MutableStateFlow(DeliveryPaymentMethod.TELEBIRR)
-    val selectedPaymentMethod: StateFlow<DeliveryPaymentMethod> = _selectedPaymentMethod.asStateFlow()
-
-    // Wallet Balance & Redeemed Promo Codes
-    private val _walletBalance = MutableStateFlow(1250.0)
-    val walletBalance: StateFlow<Double> = _walletBalance.asStateFlow()
-
-    private val _redeemedPromoCodes = MutableStateFlow<Set<String>>(emptySet())
-    val redeemedPromoCodes: StateFlow<Set<String>> = _redeemedPromoCodes.asStateFlow()
-
-    // Active Live Tracking Order
-    private val _activeOrder = MutableStateFlow<OrderEntity?>(null)
-    val activeOrder: StateFlow<OrderEntity?> = _activeOrder.asStateFlow()
-
-    // Order History
-    private val _orderHistory = MutableStateFlow<List<OrderEntity>>(emptyList())
-    val orderHistory: StateFlow<List<OrderEntity>> = _orderHistory.asStateFlow()
-
-    // Wallet Transactions
-    private val _walletTransactions = MutableStateFlow<List<WalletTransactionEntity>>(emptyList())
-    val walletTransactions: StateFlow<List<WalletTransactionEntity>> = _walletTransactions.asStateFlow()
-
-    // Saved Addresses
-    private val _savedAddresses = MutableStateFlow<List<SavedAddressEntity>>(emptyList())
-    val savedAddresses: StateFlow<List<SavedAddressEntity>> = _savedAddresses.asStateFlow()
-
-    // Driver / Captain Portal State
-    private val _driverProfile = MutableStateFlow(DriverProfile())
-    val driverProfile: StateFlow<DriverProfile> = _driverProfile.asStateFlow()
-
-    private val _isDriverOnline = MutableStateFlow(true)
-    val isDriverOnline: StateFlow<Boolean> = _isDriverOnline.asStateFlow()
-
-    private val _incomingDispatchOrder = MutableStateFlow<OrderEntity?>(null)
-    val incomingDispatchOrder: StateFlow<OrderEntity?> = _incomingDispatchOrder.asStateFlow()
-
-    private val _activeDriverJob = MutableStateFlow<OrderEntity?>(null)
-    val activeDriverJob: StateFlow<OrderEntity?> = _activeDriverJob.asStateFlow()
-
-    // Live Tracking Simulation Job
-    private var trackingSimulationJob: Job? = null
-
-    // Driver & Persistent Channel Chat Messages
-    val activeCourier = MutableStateFlow(CourierDriver())
-
-    private val _channelMessages = MutableStateFlow<Map<ChatChannel, List<ChatMessage>>>(
-        mapOf(
-            ChatChannel.DRIVER to listOf(
-                ChatMessage("d1", "Abebe Kebede", "ሰላም! ትዕዛዝዎን ተረክቤ ወደ እርስዎ እየመጣሁ ነው። 🛵", false, "10:12"),
-                ChatMessage("d2", "Abebe Kebede", "ዋናው በር ጋር ስደርስ እደውልልዎታለሁ።", false, "10:14")
-            ),
-            ChatChannel.SUPPORT to listOf(
-                ChatMessage("s1", "Sara (Terb Care)", "እንኳን ወደ ተርብ የደንበኞች ድጋፍ በደህና መጡ! በምን ላግዝዎ እችላለሁ? 👋", false, "10:00"),
-                ChatMessage("s2", "Sara (Terb Care)", "የቴሌብር ወይም የሲቢኢ ክፍያ፣ የትዕዛዝ ጥያቄ ወይም እርዳታ ካስፈለገዎት ያሳውቁን።", false, "10:01")
-            ),
-            ChatChannel.KITCHEN to listOf(
-                ChatMessage("k1", "Store Kitchen", "ሰላም! ትዕዛዝዎ በትኩሱ እየተዘጋጀ ነው። 🥘", false, "10:10"),
-                ChatMessage("k2", "Store Kitchen", "በጥንቃቄ ታሽጎ ለአድራሹ እናስረክባለን!", false, "10:13")
-            )
+    fun addAddress(title: String, details: String, area: String, at: GeoCoordinate) {
+        // The database refuses an order to a point outside this area with a vague error, so say it here.
+        if (!Geo.inServiceArea(at)) { _message.value = "err_outside_area"; return }
+        val entity = SavedAddressEntity(
+            id = UUID.randomUUID().toString(),
+            title = title.trim().take(40),
+            fullAddress = listOf(details.trim(), area).filter { it.isNotEmpty() }.joinToString(", ").take(200),
+            latitude = at.lat, longitude = at.lng
         )
-    )
-    val channelMessages: StateFlow<Map<ChatChannel, List<ChatMessage>>> = _channelMessages.asStateFlow()
+        viewModelScope.launch { addressDao.insertAddress(entity); chooseAddress(entity.id) }
+    }
+
+    fun deleteAddress(id: String) { viewModelScope.launch { addressDao.deleteAddress(id) } }
+
+    // ---------- cart: one shop at a time, always priced from the live menu ----------
+    private val _savedCart = MutableStateFlow(prefs.cart)
+    val cart: StateFlow<Cart> = combine(_savedCart, stores) { saved, all -> resolve(saved, all) }.state(Cart())
+    val cartStore: StateFlow<Store?> = combine(_savedCart, stores) { saved, all -> all?.firstOrNull { it.id == saved.storeId } }.state(null)
+
+    private fun resolve(saved: SavedCart, all: List<Store>?): Cart {
+        val store = all?.firstOrNull { it.id == saved.storeId } ?: return Cart()
+        return Cart(store.id, saved.lines.mapNotNull { l ->
+            store.menuItems.firstOrNull { it.id == l.itemId && it.available }?.let { CartLine(it, l.quantity, l.note) }
+        })
+    }
+
+    private fun saveCart(value: SavedCart) {
+        val clean = if (value.lines.isEmpty()) SavedCart() else value
+        _savedCart.value = clean
+        prefs.cart = clean
+    }
+
+    private val _cartConflict = MutableStateFlow<Pair<Store, MenuItem>?>(null)
+    /** Set when the customer adds from a second shop; the UI asks before the first cart is replaced. */
+    val cartConflict: StateFlow<Pair<Store, MenuItem>?> = _cartConflict.asStateFlow()
+
+    fun addToCart(store: Store, item: MenuItem) {
+        val saved = _savedCart.value
+        when {
+            !store.isOpen -> _message.value = "err_store_closed"
+            !item.available -> _message.value = "err_item_unavailable"
+            // An old cart whose items are all gone should not block a new one.
+            saved.storeId.isNotEmpty() && saved.storeId != store.id && !resolve(saved, stores.value).isEmpty ->
+                _cartConflict.value = store to item
+            else -> changeQuantity(store.id, item.id, +1)
+        }
+    }
+
+    fun answerCartConflict(replace: Boolean) {
+        val (store, item) = _cartConflict.value ?: return
+        _cartConflict.value = null
+        if (replace) saveCart(SavedCart(store.id, listOf(SavedLine(item.id, 1))))
+    }
+
+    fun changeQuantity(storeId: String, itemId: String, delta: Int) {
+        val current = _savedCart.value.takeIf { it.storeId == storeId } ?: SavedCart(storeId)
+        val line = current.lines.firstOrNull { it.itemId == itemId }
+        if (line == null) {
+            if (delta <= 0) return
+            if (current.lines.size >= Cart.MAX_LINES) { _message.value = "err_cart_full"; return }
+            saveCart(current.copy(lines = current.lines + SavedLine(itemId, 1)))
+        } else {
+            val qty = (line.quantity + delta).coerceAtMost(Cart.MAX_QTY)
+            saveCart(current.copy(lines = current.lines.mapNotNull { if (it.itemId != itemId) it else if (qty <= 0) null else it.copy(quantity = qty) }))
+        }
+    }
+
+    fun setNote(itemId: String, note: String) = saveCart(_savedCart.value.let { c ->
+        c.copy(lines = c.lines.map { if (it.itemId == itemId) it.copy(note = note.take(140)) else it })
+    })
+
+    fun reorder(order: Order) {
+        val store = stores.value?.firstOrNull { it.id == order.storeId }
+        val lines = order.lines.filter { l -> store?.menuItems?.any { it.id == l.itemId && it.available } == true }
+        if (store == null || lines.isEmpty()) { _message.value = "err_reorder"; return }
+        saveCart(SavedCart(store.id, lines.map { SavedLine(it.itemId, it.quantity, it.note) }))
+        if (lines.size < order.lines.size) _message.value = "reorder_partial"
+        navigateTo(AppScreen.CART_CHECKOUT)
+    }
+
+    private val _tip = MutableStateFlow(0)
+    val tip: StateFlow<Int> = _tip.asStateFlow()
+    fun setTip(value: Int) { _tip.value = value.coerceIn(0, 1000) }
+
+    private val _payment = MutableStateFlow(PaymentMethod.CASH)
+    val payment: StateFlow<PaymentMethod> = _payment.asStateFlow()
+    fun setPayment(value: PaymentMethod) { _payment.value = value }
+
+    private val _instructions = MutableStateFlow(prefs.instructions)
+    val instructions: StateFlow<String> = _instructions.asStateFlow()
+    fun setInstructions(value: String) { _instructions.value = value.take(300); prefs.instructions = _instructions.value }
+
+    /** Sends the user to sign in first when needed. Returns the uid and profile when ready to order. */
+    private fun requireProfile(): Pair<String, UserProfile>? {
+        val u = user.value
+        val p = profile.value
+        if (u == null || p == null) { navigateTo(AppScreen.AUTH); return null }
+        return u.uid to p
+    }
+
+    fun placeOrder() {
+        val (uid, p) = requireProfile() ?: return
+        val store = cartStore.value
+        val to = address.value
+        val items = cart.value
+        when {
+            store == null || items.isEmpty -> _message.value = "err_cart_empty"
+            to == null -> _message.value = "err_no_address"
+            !Geo.inServiceArea(GeoCoordinate(to.latitude, to.longitude)) -> _message.value = "err_outside_area"
+            !config.value.acceptingOrders -> _message.value = "err_paused"
+            !store.isOpen -> _message.value = "err_store_closed"
+            else -> submit(uid, NewOrder.FromStore(
+                store, items, p.name, vehicle.value, payment.value, tip.value,
+                GeoCoordinate(to.latitude, to.longitude), to.fullAddress,
+                OrderContact(p.phone, "", instructions.value.trim())
+            )) { saveCart(SavedCart()); _tip.value = 0 }
+        }
+    }
+
+    fun placeParcel(type: PackageType, from: SavedAddressEntity?, to: SavedAddressEntity?, receiverPhone: String, note: String) {
+        val (uid, p) = requireProfile() ?: return
+        val receiver = EthiopianPhone.normalize(receiverPhone)
+        when {
+            from == null || to == null -> _message.value = "err_parcel_address"
+            from.id == to.id -> _message.value = "err_same_address"
+            !Geo.inServiceArea(GeoCoordinate(from.latitude, from.longitude)) || !Geo.inServiceArea(GeoCoordinate(to.latitude, to.longitude)) ->
+                _message.value = "err_outside_area"
+            receiver == null -> _message.value = "err_phone"
+            !config.value.acceptingOrders -> _message.value = "err_paused"
+            else -> submit(uid, NewOrder.Parcel(
+                type, GeoCoordinate(from.latitude, from.longitude), from.fullAddress, p.name, vehicle.value, payment.value,
+                GeoCoordinate(to.latitude, to.longitude), to.fullAddress, OrderContact(p.phone, receiver, note.trim().take(300))
+            )) {}
+        }
+    }
+
+    private fun submit(uid: String, order: NewOrder, done: () -> Unit) {
+        var id = ""
+        action(then = { done(); navigateTo(AppScreen.ORDERS); trackOrder(id) }) {
+            id = backend.placeOrder(uid, order, config.value)
+        }
+    }
+
+    // ---------- order tracking ----------
+    private val _orderId = MutableStateFlow("")
+    val trackedOrder: StateFlow<Order?> = combine(_orderId, customerOrders) { id, all -> all.firstOrNull { it.id == id } }.state(null)
+    val trackedPin: StateFlow<String?> = _orderId.flatMapLatest { if (it.isEmpty()) flowOf(null) else backend.pin(it) }.state(null)
+    fun trackOrder(id: String) { _orderId.value = id; navigateTo(AppScreen.LIVE_TRACKING) }
+
+    fun contact(orderId: String): Flow<OrderContact?> = backend.contact(orderId)
+
+    fun cancelOrder(id: String, reason: String) = action("order_cancelled") { backend.cancelOrder(id, reason) }
+    fun rateOrder(id: String, stars: Int) = action("thanks_rating") { backend.rateOrder(id, stars) }
+
+    // ---------- shop ----------
+    fun acceptOrder(id: String) = action { backend.acceptOrder(id) }
+    fun markReady(id: String) = action { backend.markReady(id) }
+    fun setStoreOpen(id: String, open: Boolean) = action { backend.setStoreOpen(id, open) }
+    /** [onSaved] runs only once the server took it, so the edit sheet keeps the owner's typing on a failure. */
+    fun saveMenuItem(storeId: String, item: MenuItem, onSaved: () -> Unit = {}) = action("saved", then = onSaved) { backend.saveMenuItem(storeId, item) }
+
+    // ---------- courier ----------
+    /** [onSaved] runs only once the server took it, so the form stays open with the courier's edits otherwise. */
+    fun saveDriver(name: String, phone: String, plate: String, vehicle: DeliveryVehicleType, zone: String, onSaved: () -> Unit = {}) {
+        val uid = user.value?.uid ?: return navigateTo(AppScreen.AUTH)
+        val normal = EthiopianPhone.normalize(phone)
+        when {
+            name.isBlank() || plate.isBlank() || zone.isBlank() -> _message.value = "err_fill_all"
+            normal == null -> _message.value = "err_phone"
+            else -> action("driver_sent", then = onSaved) {
+                backend.saveDriver(uid, DriverProfile(name.trim().take(60), normal, plate.trim().take(20), vehicle, zone.trim().take(60)))
+            }
+        }
+    }
+
+    fun setDriverOnline(online: Boolean) {
+        val uid = user.value?.uid ?: return
+        action { backend.setDriverOnline(uid, online) }
+    }
+
+    fun claimOrder(id: String) {
+        val uid = user.value?.uid ?: return
+        val d = driver.value ?: return
+        action { backend.claimOrder(id, uid, d) }
+    }
+
+    fun releaseOrder(id: String) = action { backend.releaseOrder(id) }
+    fun advanceOrder(order: Order) {
+        val next = order.courierNext ?: return
+        if (next != OrderStatus.ARRIVED) action { backend.advanceOrder(order.id, next) }
+    }
+    fun deliverOrder(id: String, pin: String) = action("delivered_ok") { backend.deliverOrder(id, pin) }
+
+    /** Called again after the location permission changes. */
+    fun syncLocationSharing() {
+        device.shareLocation(courierOrders.value.filter { !it.status.isFinished }.map { it.id })
+    }
+
+    // ---------- chat ----------
+    private val _chat = MutableStateFlow<ChatTarget?>(null)
+    val chat: StateFlow<ChatTarget?> = _chat.asStateFlow()
+    val chatMessages: StateFlow<List<ChatMessage>> =
+        _chat.flatMapLatest { if (it == null) flowOf(emptyList()) else backend.messages(it.orderId, it.channel) }.state(emptyList())
+
+    fun openChat(orderId: String, channel: ChatChannel) { _chat.value = ChatTarget(orderId, channel); navigateTo(AppScreen.CHAT) }
+    fun sendMessage(text: String) {
+        val uid = user.value?.uid ?: return
+        val target = _chat.value ?: return
+        val clean = text.trim().take(500)
+        if (clean.isNotEmpty()) viewModelScope.launch {
+            try { backend.sendMessage(target.orderId, target.channel, uid, clean) }
+            catch (e: BackendException) { _message.value = if (e.key == "err_order_changed") "err_generic" else e.key }
+        }
+    }
+
+    // ---------- account ----------
+    fun signIn(email: String, password: String) {
+        if (validLogin(email, password)) action { backend.signIn(email.trim(), password) }
+    }
+
+    fun signUp(email: String, password: String, name: String, phone: String) {
+        val normal = EthiopianPhone.normalize(phone)
+        when {
+            name.isBlank() -> _message.value = "err_fill_all"
+            normal == null -> _message.value = "err_phone"
+            validLogin(email, password) -> action {
+                backend.signUp(email.trim(), password)
+                backend.user.value?.let { backend.saveProfile(it.uid, UserProfile(name.trim().take(60), normal)) }
+            }
+        }
+    }
+
+    private fun validLogin(email: String, password: String): Boolean {
+        val problem = when {
+            !Regex("""\S+@\S+\.\S+""").matches(email.trim()) -> "err_email"
+            password.length < 8 -> "err_weak_password"
+            else -> null
+        }
+        _message.value = problem
+        return problem == null
+    }
+
+    fun saveProfile(name: String, phone: String) {
+        val uid = user.value?.uid ?: return
+        val normal = EthiopianPhone.normalize(phone)
+        when {
+            name.isBlank() -> _message.value = "err_fill_all"
+            normal == null -> _message.value = "err_phone"
+            else -> action("saved") { backend.saveProfile(uid, UserProfile(name.trim().take(60), normal)) }
+        }
+    }
+
+    fun resetPassword(email: String) {
+        if (!Regex("""\S+@\S+\.\S+""").matches(email.trim())) _message.value = "err_email"
+        else action("reset_sent") { backend.resetPassword(email.trim()) }
+    }
+
+    fun signOut() { backend.signOut(); _orderId.value = ""; _chat.value = null; navigateTo(AppScreen.HOME) }
+
+    fun deleteAccount(password: String) = action("account_deleted", then = { signOut() }) {
+        if ((customerOrders.value + courierOrders.value).any { !it.status.isFinished }) throw BackendException("err_open_orders")
+        backend.deleteAccount(password)
+        addressDao.deleteAll()
+    }
+
+    suspend fun currentLocation(): GeoCoordinate? = device.location()
+
+    // ---------- notifications while the app is running ----------
+    private fun text(key: String) = TerbStrings.get(key, language.value)
+
+    /** Calls [onNew] for ids that appear after the first load, not for the ones already there. */
+    private fun watchNew(source: Flow<List<Order>>, onNew: (Order) -> Unit) = viewModelScope.launch {
+        var known: Set<String>? = null
+        source.collect { list ->
+            known?.let { k -> list.filter { it.id !in k }.forEach(onNew) }
+            known = known.orEmpty() + list.map { it.id }
+        }
+    }
 
     init {
-        // Observe orders from Room
         viewModelScope.launch {
-            orderDao.getAllOrders().collect { orders ->
-                _orderHistory.value = orders
-                if (_activeOrder.value == null && orders.isNotEmpty()) {
-                    val ongoing = orders.find { it.orderStatus != "status_arrived" }
-                    if (ongoing != null) {
-                        _activeOrder.value = ongoing
-                        startTrackingSimulation(ongoing)
-                    } else {
-                        _activeOrder.value = orders.firstOrNull()
-                    }
+            var before: Map<String, OrderStatus> = emptyMap()
+            customerOrders.collect { list ->
+                list.forEach { o ->
+                    val old = before[o.id]
+                    if (old != null && old != o.status) device.notify(o.id, text("status_" + o.status.key), o.orderNo)
                 }
+                before = list.associate { it.id to it.status }
             }
         }
-
-        // Observe transactions continuously
+        val now = System.currentTimeMillis()
+        watchNew(storeOrders) { if (it.status == OrderStatus.PLACED && it.createdAt >= now) device.notify("s" + it.id, text("new_order"), it.orderNo) }
+        watchNew(openJobs) { if (it.createdAt >= now) device.notify("j" + it.id, text("new_job"), it.originAddress) }
         viewModelScope.launch {
-            walletDao.getAllTransactions().collect { list ->
-                _walletTransactions.value = list
-            }
+            courierOrders.map { l -> l.filter { !it.status.isFinished }.map { it.id } }.distinctUntilChanged().collect { syncLocationSharing() }
         }
-
-        // Observe saved addresses continuously
-        viewModelScope.launch {
-            addressDao.getAllAddresses().collect { list ->
-                _savedAddresses.value = list
-            }
-        }
-
-        // Seed sample addresses, transactions, and initial demo order if empty
-        viewModelScope.launch {
-            val addresses = addressDao.getAllAddresses().firstOrNull()
-            if (addresses.isNullOrEmpty()) {
-                val seedAddresses = listOf(
-                    SavedAddressEntity("addr_home", "መኖሪያ ቤት (Home)", "Bole Atlas, House #402, Addis Ababa", 8.9952, 38.7884, "home", true),
-                    SavedAddressEntity("addr_work", "ቢሮ (Work Office)", "Kazanchis ECA Building 5th Floor", 9.0195, 38.7725, "work", false),
-                    SavedAddressEntity("addr_family", "ቤተሰብ (Family)", "Sarbet near AU Compound", 8.9980, 38.7360, "star", false)
-                )
-                addressDao.insertAll(seedAddresses)
-            }
-
-            val txs = walletDao.getAllTransactions().firstOrNull()
-            if (txs.isNullOrEmpty()) {
-                val seedTxs = listOf(
-                    WalletTransactionEntity("tx_1", "Telebirr Top-Up", 1500.0, true, "Telebirr", System.currentTimeMillis() - 86400000, "TLB-984210"),
-                    WalletTransactionEntity("tx_2", "Kategna Food Delivery", 480.0, false, "Terb Wallet", System.currentTimeMillis() - 43200000, "TRB-441029"),
-                    WalletTransactionEntity("tx_3", "Terb Flash Reward Cashback", 50.0, true, "Cashback", System.currentTimeMillis() - 21600000, "CBK-001293")
-                )
-                walletDao.insertAll(seedTxs)
-            }
-
-            val currentOrders = orderDao.getAllOrders().firstOrNull()
-            if (currentOrders.isNullOrEmpty()) {
-                val kategna = CatalogRepository.stores.first()
-                val initialOrder = OrderEntity(
-                    orderId = "TRB-" + (1000..9999).random(),
-                    storeOrSenderName = "${kategna.name} (ካቴኛ)",
-                    itemsSummary = "Special Kategna Kitfo x1, Shekla Tibs x1",
-                    totalAmountEtb = 980.0,
-                    deliveryFeeEtb = DeliveryVehicleType.MOTORBIKE.baseFeeEtb,
-                    paymentMethod = "Telebirr",
-                    orderStatus = "status_on_the_way",
-                    originLat = kategna.coordinate.lat,
-                    originLng = kategna.coordinate.lng,
-                    destinationLat = 9.0195,
-                    destinationLng = 38.7725,
-                    originAddress = kategna.address,
-                    destinationAddress = "Kazanchis, Addis Ababa",
-                    courierName = "Abebe Kebede",
-                    courierPhone = "+251 91 234 5678",
-                    courierPlate = "AA 2-B45920",
-                    createdAtTimestamp = System.currentTimeMillis(),
-                    isExpressPackage = false,
-                    currentProgress = 0.45f
-                )
-                orderDao.insertOrder(initialOrder)
-                _activeOrder.value = initialOrder
-                startTrackingSimulation(initialOrder)
-            }
-        }
-    }
-
-    fun toggleAppMode() {
-        _isCaptainMode.value = !_isCaptainMode.value
-        if (_isCaptainMode.value) {
-            navigateTo(AppScreen.DRIVER_PORTAL)
-        } else {
-            navigateTo(AppScreen.HOME)
-        }
-    }
-
-    fun navigateTo(screen: AppScreen) {
-        if (_currentScreen.value != screen) {
-            _previousScreen.value = _currentScreen.value
-            _currentScreen.value = screen
-        }
-    }
-
-    fun navigateBack(fallback: AppScreen = AppScreen.HOME) {
-        val target = if (_previousScreen.value != _currentScreen.value) _previousScreen.value else fallback
-        _currentScreen.value = target
-    }
-
-    fun setLanguage(language: Language) {
-        _selectedLanguage.value = language
-    }
-
-    fun setCategory(category: StoreCategory) {
-        _selectedCategory.value = category
-    }
-
-    fun setSearchQuery(query: String) {
-        _searchQuery.value = query
-    }
-
-    fun selectStore(store: Store) {
-        _previousScreen.value = _currentScreen.value
-        _selectedStore.value = store
-        _currentScreen.value = AppScreen.STORE_DETAIL
-    }
-
-    fun setDeliveryAddress(address: String) {
-        _currentAddress.value = address
-    }
-
-    fun addSavedAddress(title: String, fullAddress: String, iconType: String = "home", coordinate: GeoCoordinate = GeoCoordinate(9.005401, 38.763611)) {
-        if (title.isBlank() || fullAddress.isBlank()) return
-        val newAddress = SavedAddressEntity(
-            id = "addr_${UUID.randomUUID().toString().take(8)}",
-            title = title.trim(),
-            fullAddress = fullAddress.trim(),
-            latitude = coordinate.lat,
-            longitude = coordinate.lng,
-            iconType = iconType,
-            isDefault = false
-        )
-        viewModelScope.launch {
-            addressDao.insertAddress(newAddress)
-            _currentAddress.value = newAddress.fullAddress
-        }
-    }
-
-    fun setCustomerVehicleType(type: DeliveryVehicleType) {
-        _customerVehicleType.value = type
-    }
-
-    fun toggleFavoriteStore(storeId: String) {
-        val current = _favoriteStoreIds.value.toMutableSet()
-        if (!current.add(storeId)) {
-            current.remove(storeId)
-        }
-        _favoriteStoreIds.value = current
-    }
-
-    fun setMapCategoryFilter(category: StoreCategory) {
-        _mapCategoryFilter.value = category
-        val matching = CatalogRepository.stores.filter {
-            category == StoreCategory.ALL || it.category == category
-        }
-        if (_selectedMapStore.value !in matching) {
-            _selectedMapStore.value = matching.firstOrNull()
-        }
-    }
-
-    fun selectMapStore(store: Store?) {
-        _selectedMapStore.value = store
-    }
-
-    // Cart Management
-    fun addToCart(menuItem: MenuItem, storeName: String) {
-        val current = _cartItems.value.toMutableList()
-        val existingIndex = current.indexOfFirst { it.menuItem.id == menuItem.id }
-        if (existingIndex >= 0) {
-            val item = current[existingIndex]
-            current[existingIndex] = item.copy(quantity = item.quantity + 1)
-        } else {
-            current.add(CartItem(menuItem = menuItem, storeName = storeName, quantity = 1))
-        }
-        _cartItems.value = current
-    }
-
-    fun updateCartQuantity(menuItemId: String, delta: Int) {
-        val current = _cartItems.value.toMutableList()
-        val index = current.indexOfFirst { it.menuItem.id == menuItemId }
-        if (index >= 0) {
-            val item = current[index]
-            val newQty = item.quantity + delta
-            if (newQty <= 0) {
-                current.removeAt(index)
-            } else {
-                current[index] = item.copy(quantity = newQty)
-            }
-            _cartItems.value = current
-        }
-    }
-
-    fun clearCart() {
-        _cartItems.value = emptyList()
-    }
-
-    fun setCourierTip(tip: Double) {
-        _courierTipEtb.value = tip.coerceAtLeast(0.0)
-    }
-
-    fun setPaymentMethod(method: DeliveryPaymentMethod) {
-        _selectedPaymentMethod.value = method
-    }
-
-    fun getCartSubtotal(): Double {
-        return _cartItems.value.sumOf { it.menuItem.priceEtb * it.quantity }
-    }
-
-    fun getDeliveryFee(): Double {
-        return if (_cartItems.value.isNotEmpty()) _customerVehicleType.value.baseFeeEtb else 0.0
-    }
-
-    fun getCartTotal(): Double {
-        val subtotal = getCartSubtotal()
-        val delivery = getDeliveryFee()
-        return subtotal + delivery + if (subtotal > 0) _courierTipEtb.value else 0.0
-    }
-
-    private fun resolveDestinationCoordinate(addressText: String): GeoCoordinate {
-        val savedMatch = _savedAddresses.value.firstOrNull {
-            it.fullAddress.equals(addressText, ignoreCase = true) || addressText.contains(it.title, ignoreCase = true)
-        }
-        if (savedMatch != null) return GeoCoordinate(savedMatch.latitude, savedMatch.longitude)
-
-        val landmarkMatch = CatalogRepository.addisLandmarks.firstOrNull {
-            addressText.contains(it.name, ignoreCase = true) || addressText.contains(it.amharicName, ignoreCase = true)
-        }
-        return landmarkMatch?.coordinate ?: GeoCoordinate(8.9952, 38.7884)
-    }
-
-    // Place Restaurant/Store Order. Returns false if wallet balance is insufficient.
-    fun placeOrder(paymentRef: String = "REF-${System.currentTimeMillis() % 100000}"): Boolean {
-        if (_cartItems.value.isEmpty()) return false
-        val total = getCartTotal()
-        if (_selectedPaymentMethod.value == DeliveryPaymentMethod.WALLET && _walletBalance.value < total) {
-            return false
-        }
-
-        val firstItem = _cartItems.value.first()
-        val store = CatalogRepository.getStoreById(firstItem.menuItem.storeId)
-            ?: CatalogRepository.stores.firstOrNull { it.name == firstItem.storeName }
-        val storeName = store?.name ?: firstItem.storeName
-        val originCoord = store?.coordinate ?: GeoCoordinate(9.0105, 38.7618)
-        val destCoord = resolveDestinationCoordinate(_currentAddress.value)
-        val summary = _cartItems.value.joinToString(", ") { "${it.menuItem.name} x${it.quantity}" }
-        val deliveryFee = getDeliveryFee()
-
-        val order = OrderEntity(
-            orderId = "TRB-" + (1000..9999).random(),
-            storeOrSenderName = storeName,
-            itemsSummary = summary,
-            totalAmountEtb = total,
-            deliveryFeeEtb = deliveryFee,
-            paymentMethod = _selectedPaymentMethod.value.methodKey,
-            orderStatus = "status_placed",
-            originLat = originCoord.lat,
-            originLng = originCoord.lng,
-            destinationLat = destCoord.lat,
-            destinationLng = destCoord.lng,
-            originAddress = store?.address ?: storeName,
-            destinationAddress = _currentAddress.value,
-            courierName = _driverProfile.value.fullName,
-            courierPhone = _driverProfile.value.phone,
-            courierPlate = _driverProfile.value.vehiclePlate,
-            createdAtTimestamp = System.currentTimeMillis(),
-            isExpressPackage = false,
-            currentProgress = 0.05f
-        )
-
-        if (_selectedPaymentMethod.value == DeliveryPaymentMethod.WALLET) {
-            _walletBalance.value = (_walletBalance.value - total).coerceAtLeast(0.0)
-        }
-
-        viewModelScope.launch {
-            orderDao.insertOrder(order)
-            if (_selectedPaymentMethod.value == DeliveryPaymentMethod.WALLET) {
-                walletDao.insertTransaction(
-                    WalletTransactionEntity(
-                        transactionId = "tx_${UUID.randomUUID().toString().take(8)}",
-                        title = "$storeName Order",
-                        amountEtb = total,
-                        isCredit = false,
-                        method = "Terb Wallet",
-                        timestamp = System.currentTimeMillis(),
-                        referenceCode = paymentRef
-                    )
-                )
-            }
-            _activeOrder.value = order
-            clearCart()
-            navigateTo(AppScreen.LIVE_TRACKING)
-            startTrackingSimulation(order)
-
-            if (_isDriverOnline.value) {
-                _incomingDispatchOrder.value = order
-            }
-        }
-        return true
-    }
-
-    // Book Express Package Courier with selected vehicle and real coordinates. Returns false if wallet insufficient.
-    fun bookExpressPackage(
-        pickupAddr: String,
-        dropoffAddr: String,
-        senderPhone: String,
-        receiverPhone: String,
-        pkgType: PackageType,
-        vehicleType: DeliveryVehicleType,
-        totalPrice: Double,
-        originCoord: GeoCoordinate? = null,
-        destCoord: GeoCoordinate? = null,
-        paymentMethod: DeliveryPaymentMethod = _selectedPaymentMethod.value
-    ): Boolean {
-        if (pickupAddr.isBlank() || dropoffAddr.isBlank()) return false
-        if (paymentMethod == DeliveryPaymentMethod.WALLET && _walletBalance.value < totalPrice) {
-            return false
-        }
-
-        val resolvedOrigin = originCoord ?: resolveDestinationCoordinate(pickupAddr)
-        val resolvedDest = destCoord ?: resolveDestinationCoordinate(dropoffAddr)
-        _selectedPaymentMethod.value = paymentMethod
-
-        val order = OrderEntity(
-            orderId = "PKG-" + (1000..9999).random(),
-            storeOrSenderName = "Express (${vehicleType.emoji} ${vehicleType.labelEn})",
-            itemsSummary = "${pkgType.name} ($senderPhone ➔ $receiverPhone)",
-            totalAmountEtb = totalPrice,
-            deliveryFeeEtb = totalPrice,
-            paymentMethod = paymentMethod.methodKey,
-            orderStatus = "status_placed",
-            originLat = resolvedOrigin.lat,
-            originLng = resolvedOrigin.lng,
-            destinationLat = resolvedDest.lat,
-            destinationLng = resolvedDest.lng,
-            originAddress = pickupAddr.trim(),
-            destinationAddress = dropoffAddr.trim(),
-            courierName = _driverProfile.value.fullName,
-            courierPhone = _driverProfile.value.phone,
-            courierPlate = _driverProfile.value.vehiclePlate,
-            createdAtTimestamp = System.currentTimeMillis(),
-            isExpressPackage = true,
-            currentProgress = 0.05f
-        )
-
-        if (paymentMethod == DeliveryPaymentMethod.WALLET) {
-            _walletBalance.value = (_walletBalance.value - totalPrice).coerceAtLeast(0.0)
-        }
-
-        viewModelScope.launch {
-            orderDao.insertOrder(order)
-            if (paymentMethod == DeliveryPaymentMethod.WALLET) {
-                walletDao.insertTransaction(
-                    WalletTransactionEntity(
-                        transactionId = "tx_${UUID.randomUUID().toString().take(8)}",
-                        title = "Express Package (${vehicleType.emoji})",
-                        amountEtb = totalPrice,
-                        isCredit = false,
-                        method = "Terb Wallet",
-                        timestamp = System.currentTimeMillis(),
-                        referenceCode = "PKG-${System.currentTimeMillis() % 100000}"
-                    )
-                )
-            }
-            _activeOrder.value = order
-            navigateTo(AppScreen.LIVE_TRACKING)
-            startTrackingSimulation(order)
-
-            if (_isDriverOnline.value) {
-                _incomingDispatchOrder.value = order
-            }
-        }
-        return true
-    }
-
-    // Driver Portal Operations
-    fun toggleDriverOnlineStatus() {
-        _isDriverOnline.value = !_isDriverOnline.value
-        _driverProfile.value = _driverProfile.value.copy(isOnline = _isDriverOnline.value)
-    }
-
-    fun updateDriverVehicle(vehicleType: DeliveryVehicleType) {
-        _driverProfile.value = _driverProfile.value.copy(vehicleType = vehicleType)
-    }
-
-    fun registerDriver(profile: DriverProfile) {
-        _driverProfile.value = profile
-        _isDriverOnline.value = true
-    }
-
-    fun acceptIncomingDispatch() {
-        val incoming = _incomingDispatchOrder.value ?: return
-        _activeDriverJob.value = incoming
-        _incomingDispatchOrder.value = null
-        val payout = incoming.deliveryFeeEtb + 20.0
-        _driverProfile.value = _driverProfile.value.copy(
-            todayEarningsEtb = _driverProfile.value.todayEarningsEtb + payout,
-            totalEarningsEtb = _driverProfile.value.totalEarningsEtb + payout,
-            totalTrips = _driverProfile.value.totalTrips + 1
-        )
-    }
-
-    fun declineIncomingDispatch() {
-        _incomingDispatchOrder.value = null
-    }
-
-    fun completeActiveDriverJob() {
-        _activeDriverJob.value = null
-    }
-
-    fun cashoutDriverEarnings() {
-        val earned = _driverProfile.value.todayEarningsEtb
-        if (earned > 0) {
-            _walletBalance.value += earned
-            _driverProfile.value = _driverProfile.value.copy(todayEarningsEtb = 0.0)
-            viewModelScope.launch {
-                walletDao.insertTransaction(
-                    WalletTransactionEntity(
-                        transactionId = "tx_${UUID.randomUUID().toString().take(8)}",
-                        title = "Captain Earnings Cashout",
-                        amountEtb = earned,
-                        isCredit = true,
-                        method = "Telebirr Instant",
-                        timestamp = System.currentTimeMillis(),
-                        referenceCode = "DRV-${(100000..999999).random()}"
-                    )
-                )
-            }
-        }
-    }
-
-    // Live Tracking Real-Time Simulation Engine
-    fun startTrackingSimulation(order: OrderEntity) {
-        trackingSimulationJob?.cancel()
-        trackingSimulationJob = viewModelScope.launch {
-            var progress = order.currentProgress
-            while (isActive && progress < 1.0f) {
-                delay(1400)
-                progress = (progress + 0.03f).coerceAtMost(1.0f)
-                val status = when {
-                    progress < 0.20f -> "status_placed"
-                    progress < 0.40f -> "status_preparing"
-                    progress < 0.65f -> "status_picked"
-                    progress < 0.95f -> "status_on_the_way"
-                    else -> "status_arrived"
-                }
-                val updated = order.copy(
-                    currentProgress = progress,
-                    orderStatus = status
-                )
-                _activeOrder.value = updated
-                orderDao.updateOrderStatus(order.orderId, status, progress)
-
-                if (progress >= 1.0f) break
-            }
-        }
-    }
-
-    fun restartActiveOrderSimulation() {
-        val current = _activeOrder.value ?: return
-        val resetOrder = current.copy(currentProgress = 0.05f, orderStatus = "status_placed")
-        _activeOrder.value = resetOrder
-        viewModelScope.launch {
-            orderDao.updateOrderStatus(current.orderId, "status_placed", 0.05f)
-            startTrackingSimulation(resetOrder)
-        }
-    }
-
-    fun selectOrderForTracking(order: OrderEntity) {
-        _activeOrder.value = order
-        navigateTo(AppScreen.LIVE_TRACKING)
-        if (order.orderStatus != "status_arrived") {
-            startTrackingSimulation(order)
-        }
-    }
-
-    fun topUpWallet(amount: Double, method: String) {
-        if (amount <= 0.0) return
-        _walletBalance.value += amount
-        viewModelScope.launch {
-            val tx = WalletTransactionEntity(
-                transactionId = "tx_${UUID.randomUUID().toString().take(8)}",
-                title = "$method Top-Up",
-                amountEtb = amount,
-                isCredit = true,
-                method = method,
-                timestamp = System.currentTimeMillis(),
-                referenceCode = "TLB-${(100000..999999).random()}"
-            )
-            walletDao.insertTransaction(tx)
-        }
-    }
-
-    fun redeemPromoCode(rawCode: String): PromoResult {
-        val code = rawCode.trim().uppercase()
-        if (code != "TERBFAST" && code != "ADDIS2026") {
-            return PromoResult.INVALID
-        }
-        if (_redeemedPromoCodes.value.contains(code)) {
-            return PromoResult.ALREADY_USED
-        }
-        _redeemedPromoCodes.value = _redeemedPromoCodes.value + code
-        topUpWallet(100.0, "Promo ($code)")
-        return PromoResult.SUCCESS
-    }
-
-    fun sendChannelMessage(channel: ChatChannel, text: String) {
-        val cleanText = text.trim()
-        if (cleanText.isEmpty()) return
-        val timeNow = SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date())
-        val userMsg = ChatMessage(
-            id = UUID.randomUUID().toString(),
-            sender = "Me",
-            text = cleanText,
-            isFromUser = true,
-            time = timeNow
-        )
-        appendMessage(channel, userMsg)
-
-        viewModelScope.launch {
-            delay(1100)
-            val reply = when (channel) {
-                ChatChannel.DRIVER -> ChatMessage(
-                    id = UUID.randomUUID().toString(),
-                    sender = _activeOrder.value?.courierName ?: "Abebe Kebede",
-                    text = if (_selectedLanguage.value == Language.AMHARIC) {
-                        "እሺ ተረድቻለሁ፣ አሁን እየመጣሁ ነው! 👍"
-                    } else {
-                        "Got it, thanks! I am on my way to you now. 👍"
-                    },
-                    isFromUser = false,
-                    time = SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date())
-                )
-                ChatChannel.SUPPORT -> ChatMessage(
-                    id = UUID.randomUUID().toString(),
-                    sender = "Sara (Terb Care)",
-                    text = if (_selectedLanguage.value == Language.AMHARIC) {
-                        "እናመሰግናለን! ጥያቄዎን ተመልክተን ወዲያውኑ ምላሽ እንሰጣለን።"
-                    } else {
-                        "Thanks for reaching out! Our Addis care team is checking your request now."
-                    },
-                    isFromUser = false,
-                    time = SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date())
-                )
-                ChatChannel.KITCHEN -> ChatMessage(
-                    id = UUID.randomUUID().toString(),
-                    sender = _activeOrder.value?.storeOrSenderName ?: "Store Kitchen",
-                    text = if (_selectedLanguage.value == Language.AMHARIC) {
-                        "ትዕዛዝዎን በጥንቃቄ እያዘጋጀን ነው፣ እናመሰግናለን!"
-                    } else {
-                        "Received! Our kitchen team is handling your note with care."
-                    },
-                    isFromUser = false,
-                    time = SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date())
-                )
-            }
-            appendMessage(channel, reply)
-        }
-    }
-
-    private fun appendMessage(channel: ChatChannel, message: ChatMessage) {
-        val currentMap = _channelMessages.value.toMutableMap()
-        val list = currentMap[channel].orEmpty() + message
-        currentMap[channel] = list
-        _channelMessages.value = currentMap
     }
 }
